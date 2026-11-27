@@ -179,16 +179,16 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           <div className="border-t border-[#1E2534] pt-4 text-xs leading-relaxed text-slate-400">
             <strong className="font-semibold text-slate-200">Bluetooth Classic SPP & Sleep Architecture:</strong>{' '}
             On the original ESP32-WROOM-32, Deep Sleep powers off the BT baseband radio and drops the SPP socket.
-            MiniCast therefore uses <span className="text-slate-200">Connected Low-Power Sleep</span> (OLED{' '}
+            ライダ therefore uses <span className="text-slate-200">Connected Low-Power Sleep</span> (OLED{' '}
             <span className="font-mono text-slate-300">0xAE</span> off + 80 MHz CPU +{' '}
             <span className="font-mono text-slate-300">esp_bt_sleep_enable()</span>), reducing display + CPU draw while keeping Bluetooth responsive to instant wake commands.
           </div>
         </div>
       )}
 
-      {/* About MiniCast */}
+      {/* About ライダ */}
       <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] p-5">
-        <h3 className="text-base font-semibold text-slate-100">About MiniCast</h3>
+        <h3 className="text-base font-semibold text-slate-100">About ライダ</h3>
         <dl className="mt-3 grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
           <div className="flex justify-between border-b border-[#1E2534] py-2">
             <dt className="text-slate-400">Firmware Protocol</dt>

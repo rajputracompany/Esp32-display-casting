@@ -15,9 +15,9 @@ const SIMULATED_PAIRED_DEVICES: BluetoothDeviceOption[] = [
 ];
 
 const ONBOARDING_STEPS = [
-  { step: '01', title: 'Turn on MiniCast', desc: 'Power your ESP32 DevKit V1 over USB or the 18650 battery pack.' },
-  { step: '02', title: 'Enable Bluetooth', desc: 'Open Bluetooth on your phone and pair once with ESP32-MiniCast.' },
-  { step: '03', title: 'Select your device', desc: 'Pick your paired MiniCast controller from the list below.' },
+  { step: '01', title: 'Turn on your ライダ display', desc: 'Power your ESP32 DevKit V1 or Arduino Nano over USB or battery.' },
+  { step: '02', title: 'Enable Bluetooth', desc: 'Open Bluetooth on your phone and pair once with ESP32-MiniCast or HC-05.' },
+  { step: '03', title: 'Select your device', desc: 'Pick your paired controller from the list below.' },
   { step: '04', title: 'Connect over SPP', desc: 'Establishes a low-latency Bluetooth Classic RFCOMM link.' },
   { step: '05', title: 'Control & Cast', desc: 'Animate the robotic eye or cast text, photos, and pixel art.' },
 ];
@@ -55,7 +55,7 @@ export const BluetoothModal: React.FC<BluetoothModalProps> = ({
               Bluetooth Classic SPP Connection
             </h2>
             <p className="mt-1 text-sm text-slate-400">
-              Connect to your ESP32-WROOM-32 MiniCast display or test the interactive simulator.
+              Connect ライダ to your ESP32 / Arduino Nano OLED display or test the interactive simulator.
             </p>
           </div>
           <button

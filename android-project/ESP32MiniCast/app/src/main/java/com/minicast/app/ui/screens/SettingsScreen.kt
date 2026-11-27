@@ -121,7 +121,7 @@ fun SettingsScreen(
 
         HorizontalDivider(color = GraphiteBorder)
 
-        Text("About ESP32 MiniCast", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+        Text("About ライダ", color = TextPrimary, fontWeight = FontWeight.SemiBold)
         Text("Device Name: ${settings.deviceName}", color = TextMuted)
         Text("Firmware Version: v${deviceStatus.firmwareVersion}", color = TextMuted)
         Text("Hardware Target: ESP32-WROOM-32 · SSD1306 128x64 I2C (GPIO 21/22)", color = TextMuted)

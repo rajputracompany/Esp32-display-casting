@@ -74,7 +74,7 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("ESP32 MiniCast", color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Text("ライダ", color = TextPrimary, fontWeight = FontWeight.Bold)
                     Text("Robotic Eye & Wireless OLED", color = TextMuted)
                 }
                 TextButton(onClick = { showOnboarding = true }) {
@@ -133,7 +133,7 @@ fun HomeScreen(
 
         if (connectionState !is ConnectionState.Connected && pairedDevices.isNotEmpty()) {
             item {
-                Text("Select Your MiniCast Device", color = TextMuted, fontWeight = FontWeight.Medium)
+                Text("Select Your ライダ Device", color = TextMuted, fontWeight = FontWeight.Medium)
             }
             items(pairedDevices) { device ->
                 Card(

@@ -637,7 +637,7 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
               className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-cyan-400 px-4 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
             >
               <Send className="h-3.5 w-3.5" />
-              Send to MiniCast
+              Send to ライダ
             </button>
           </div>
 

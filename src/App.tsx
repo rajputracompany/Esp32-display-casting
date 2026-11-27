@@ -313,7 +313,7 @@ export default function App() {
             onClick={() => setActiveTab('overview')}
             className="font-display text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
           >
-            ESP32 MiniCast
+            ライダ
           </button>
 
           <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-6">
@@ -500,12 +500,12 @@ export default function App() {
                         <h2 className="text-base font-semibold text-slate-100">
                           {connectionStatus === 'CONNECTED'
                             ? `Connected to ${settings.deviceName}`
-                            : 'Ready to Connect MiniCast'}
+                            : 'Ready to Connect ライダ'}
                         </h2>
                         <p className="mt-0.5 text-xs text-slate-400">
                           {connectionStatus === 'CONNECTED'
                             ? 'Bluetooth Classic SPP link active · Tap quick actions or open a studio.'
-                            : 'Preview live on the left, or connect a paired ESP32-MiniCast over Bluetooth SPP.'}
+                            : 'Preview live on the left, or connect your paired ESP32-MiniCast / HC-05 over Bluetooth SPP.'}
                         </p>
                       </div>
                       <button
@@ -592,13 +592,13 @@ export default function App() {
                     </div>
                     <ol className="mt-3 space-y-2 text-xs text-slate-400">
                       <li>
-                        <span className="font-mono text-cyan-400">1.</span> Turn on MiniCast (ESP32 DevKit V1 + SSD1306 on GPIO 21/22).
+                        <span className="font-mono text-cyan-400">1.</span> Turn on your ライダ display (ESP32 DevKit V1 or Arduino Nano + SSD1306).
                       </li>
                       <li>
-                        <span className="font-mono text-cyan-400">2.</span> Enable Bluetooth on your Android phone and pair with <span className="font-mono text-slate-200">ESP32-MiniCast</span>.
+                        <span className="font-mono text-cyan-400">2.</span> Enable Bluetooth on your Android phone and pair with <span className="font-mono text-slate-200">ESP32-MiniCast</span> or <span className="font-mono text-slate-200">HC-05</span>.
                       </li>
                       <li>
-                        <span className="font-mono text-cyan-400">3.</span> Select the MiniCast device in the connection dialog.
+                        <span className="font-mono text-cyan-400">3.</span> Select your controller in the ライダ connection dialog.
                       </li>
                       <li>
                         <span className="font-mono text-cyan-400">4.</span> Connect via Bluetooth Classic SPP.

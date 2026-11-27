@@ -110,7 +110,7 @@ private fun TextStudioTab(
     onSendScrollText: (String) -> Unit,
     onClearScreen: () -> Unit
 ) {
-    var text by remember { mutableStateOf("Hello MiniCast!") }
+    var text by remember { mutableStateOf("Hello ライダ!") }
     var alignment by remember { mutableStateOf(TextAlignment.CENTER) }
     var scrolling by remember { mutableStateOf(false) }
 
@@ -141,7 +141,7 @@ private fun TextStudioTab(
         Button(
             onClick = { if (scrolling) onSendScrollText(text) else onSendStaticText(text, alignment) },
             modifier = Modifier.weight(1f)
-        ) { Text("Send to MiniCast") }
+        ) { Text("Send to ライダ") }
         OutlinedButton(onClick = onClearScreen) { Text("Clear") }
     }
 }
@@ -284,7 +284,7 @@ private fun PixelArtStudioTab(
     Button(
         onClick = { onSendBitmap(ImageConverter.packBooleanGrid(grid)) },
         modifier = Modifier.fillMaxWidth()
-    ) { Text("Send Artwork to MiniCast") }
+    ) { Text("Send Artwork to ライダ") }
 }
 
 @Composable

@@ -22,10 +22,10 @@ import com.minicast.app.ui.theme.TextPrimary
 @Composable
 fun OnboardingSheet(onDismiss: () -> Unit) {
     val steps = listOf(
-        "1. Turn on MiniCast" to "Power your ESP32 DevKit V1 via USB or the 18650 battery pack. The OLED eye wakes automatically.",
-        "2. Enable Bluetooth" to "Turn on Bluetooth in Android Settings and pair with 'ESP32-MiniCast' once.",
-        "3. Select the MiniCast device" to "Tap Connect on the Home screen and choose your paired ESP32-MiniCast.",
-        "4. Connect" to "MiniCast opens a dedicated Bluetooth Classic SPP link in the background.",
+        "1. Turn on your ライダ display" to "Power your ESP32 DevKit V1 or Arduino Nano. The OLED eye wakes automatically.",
+        "2. Enable Bluetooth" to "Turn on Bluetooth in Android Settings and pair with 'ESP32-MiniCast' or 'HC-05' once.",
+        "3. Select your controller" to "Tap Connect on the Home screen and choose your paired device.",
+        "4. Connect" to "ライダ opens a dedicated Bluetooth Classic SPP link in the background.",
         "5. Control the eye or display" to "Switch robotic eye emotions or cast text, photos, and pixel art to the OLED."
     )
 
@@ -39,7 +39,7 @@ fun OnboardingSheet(onDismiss: () -> Unit) {
                 .padding(horizontal = 24.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text("Getting Started with MiniCast", color = TextPrimary, fontWeight = FontWeight.SemiBold)
+            Text("Getting Started with ライダ", color = TextPrimary, fontWeight = FontWeight.SemiBold)
             steps.forEach { (title, body) ->
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

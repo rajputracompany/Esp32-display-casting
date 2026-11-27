@@ -41,7 +41,11 @@ class BluetoothManager(context: Context) {
                 name = label,
                 address = dev.address,
                 isMiniCastMatch = label.contains("MiniCast", ignoreCase = true) ||
-                    label.contains("ESP32", ignoreCase = true)
+                    label.contains("ESP32", ignoreCase = true) ||
+                    label.contains("NanoCast", ignoreCase = true) ||
+                    label.contains("Arduino", ignoreCase = true) ||
+                    label.contains("HC-05", ignoreCase = true) ||
+                    label.contains("HC-06", ignoreCase = true)
             )
         }.sortedByDescending { it.isMiniCastMatch }
         _pairedDevices.value = list

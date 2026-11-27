@@ -55,7 +55,7 @@ export interface SavedArtwork {
 }
 
 export interface ProjectFileEntry {
-  category: 'android' | 'firmware';
+  category: 'android' | 'firmware' | 'nano';
   relativePath: string;
   content: string;
   sizeBytes: number;

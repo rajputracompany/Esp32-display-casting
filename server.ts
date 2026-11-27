@@ -10,19 +10,24 @@ const PORT = 3000;
 const ROOT_DIR = process.cwd();
 const ANDROID_DIR = path.join(ROOT_DIR, 'android-project');
 const FIRMWARE_DIR = path.join(ROOT_DIR, 'esp32-firmware');
+const NANO_DIR = path.join(ROOT_DIR, 'arduino-nano-cast');
 
 const COOKIE_NAME = 'minicast_gh_sid';
 const ghSessions = new Map<string, { token: string; login: string; avatarUrl: string; name: string }>();
 const oauthStates = new Set<string>();
 
 interface ProjectFileEntry {
-  category: 'android' | 'firmware';
+  category: 'android' | 'firmware' | 'nano';
   relativePath: string;
   content: string;
   sizeBytes: number;
 }
 
-function collectFiles(baseDir: string, category: 'android' | 'firmware', currentDir = baseDir): ProjectFileEntry[] {
+function collectFiles(
+  baseDir: string,
+  category: 'android' | 'firmware' | 'nano',
+  currentDir = baseDir
+): ProjectFileEntry[] {
   if (!fs.existsSync(currentDir)) return [];
   const entries = fs.readdirSync(currentDir, { withFileTypes: true });
   const results: ProjectFileEntry[] = [];
@@ -43,6 +48,28 @@ function collectFiles(baseDir: string, category: 'android' | 'firmware', current
     }
   }
   return results.sort((a, b) => a.relativePath.localeCompare(b.relativePath));
+}
+
+function buildNanoBundleFiles(): Array<{ path: string; content: string }> {
+  const nanoFiles = collectFiles(NANO_DIR, 'nano');
+  const androidFiles = collectFiles(path.join(ANDROID_DIR, 'ESP32MiniCast'), 'android');
+  const out: Array<{ path: string; content: string }> = [];
+
+  for (const f of nanoFiles) {
+    out.push({ path: f.relativePath, content: f.content });
+  }
+  for (const f of androidFiles) {
+    if (f.relativePath.startsWith('.github/')) continue;
+    let content = f.content;
+    if (f.relativePath.endsWith('strings.xml')) {
+      content = content.replace('>ESP32 MiniCast<', '>Arduino Nano Cast<');
+    }
+    if (f.relativePath.endsWith('HomeScreen.kt')) {
+      content = content.replace('Text("ESP32 MiniCast"', 'Text("Arduino Nano Cast"');
+    }
+    out.push({ path: `android-app/${f.relativePath}`, content });
+  }
+  return out;
 }
 
 function parseCookies(cookieHeader: string | undefined): Record<string, string> {
@@ -106,13 +133,15 @@ async function startServer() {
     try {
       const androidFiles = collectFiles(ANDROID_DIR, 'android');
       const firmwareFiles = collectFiles(FIRMWARE_DIR, 'firmware');
+      const nanoFiles = collectFiles(NANO_DIR, 'nano');
       res.json({
         androidFiles,
         firmwareFiles,
+        nanoFiles,
         apkBuildStatus: {
           canCompileInSandbox: false,
           reason:
-            'This web runtime container does not include JDK or Android SDK/Gradle. Push to GitHub to run the included GitHub Actions APK workflow, or open android-project/ESP32MiniCast locally in Android Studio.',
+            'This web runtime container does not include JDK or Android SDK/Gradle. Push to GitHub to run the included GitHub Actions APK Release workflow, or open the Android project locally in Android Studio.',
         },
       });
     } catch (err) {
@@ -125,26 +154,34 @@ async function startServer() {
       const target = String(req.query.target || 'all');
       const zip = new JSZip();
 
-      if (target === 'all' || target === 'android') {
-        const androidFiles = collectFiles(ANDROID_DIR, 'android');
-        for (const f of androidFiles) {
-          zip.file(`android-project/${f.relativePath}`, f.content);
+      if (target === 'nano') {
+        for (const f of buildNanoBundleFiles()) {
+          zip.file(f.path, f.content);
         }
-      }
-      if (target === 'all' || target === 'firmware') {
-        const firmwareFiles = collectFiles(FIRMWARE_DIR, 'firmware');
-        for (const f of firmwareFiles) {
-          zip.file(`esp32-firmware/${f.relativePath}`, f.content);
+      } else {
+        if (target === 'all' || target === 'android') {
+          const androidFiles = collectFiles(ANDROID_DIR, 'android');
+          for (const f of androidFiles) {
+            zip.file(`android-project/${f.relativePath}`, f.content);
+          }
+        }
+        if (target === 'all' || target === 'firmware') {
+          const firmwareFiles = collectFiles(FIRMWARE_DIR, 'firmware');
+          for (const f of firmwareFiles) {
+            zip.file(`esp32-firmware/${f.relativePath}`, f.content);
+          }
         }
       }
 
       const buffer = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
       const filename =
-        target === 'android'
-          ? 'ESP32-MiniCast-Android-Studio.zip'
-          : target === 'firmware'
-            ? 'ESP32-MiniCast-Firmware.zip'
-            : 'ESP32-MiniCast-Complete-Bundle.zip';
+        target === 'nano'
+          ? 'Arduino-Nano-Cast-Complete.zip'
+          : target === 'android'
+            ? 'ESP32-MiniCast-Android-Studio.zip'
+            : target === 'firmware'
+              ? 'ESP32-MiniCast-Firmware.zip'
+              : 'ESP32-MiniCast-Complete-Bundle.zip';
 
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -154,7 +191,6 @@ async function startServer() {
     }
   });
 
-  // GitHub OAuth status & URL endpoints
   app.get('/api/github/status', (req, res) => {
     const cookies = parseCookies(req.headers.cookie);
     const sid = cookies[COOKIE_NAME];
@@ -185,7 +221,7 @@ async function startServer() {
     const params = new URLSearchParams({
       client_id: process.env.GITHUB_CLIENT_ID!,
       redirect_uri: redirectUri,
-      scope: 'repo read:user',
+      scope: 'repo read:user workflow',
       state,
     });
     res.json({ url: `https://github.com/login/oauth/authorize?${params.toString()}` });
@@ -199,7 +235,6 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // OAuth callback handler (handles both /auth/github/callback and trailing slash)
   app.get(['/auth/github/callback', '/auth/github/callback/'], async (req, res) => {
     const code = typeof req.query.code === 'string' ? req.query.code : '';
     const state = typeof req.query.state === 'string' ? req.query.state : '';
@@ -271,7 +306,6 @@ async function startServer() {
     }
   });
 
-  // Push complete ESP32 MiniCast project to GitHub repository via Git Data API
   app.post('/api/github/push', async (req, res) => {
     const cookies = parseCookies(req.headers.cookie);
     const sid = cookies[COOKIE_NAME];
@@ -281,7 +315,9 @@ async function startServer() {
       return;
     }
 
-    const repoName = String(req.body?.repoName || 'esp32-minicast')
+    const targetBoard = req.body?.targetBoard === 'nano' ? 'nano' : 'esp32';
+    const defaultRepo = targetBoard === 'nano' ? 'Arduino-nano-cast' : 'Esp32-display-casting';
+    const repoName = String(req.body?.repoName || defaultRepo)
       .trim()
       .replace(/[^a-zA-Z0-9._-]/g, '-');
     const isPrivate = Boolean(req.body?.isPrivate ?? false);
@@ -303,13 +339,15 @@ async function startServer() {
           method: 'POST',
           body: JSON.stringify({
             name: repoName,
-            description: 'ESP32 MiniCast — Interactive Robotic Eye, Bluetooth Classic SPP Firmware & Android Jetpack Compose App',
+            description:
+              targetBoard === 'nano'
+                ? 'Arduino Nano Cast — Interactive Robotic Eye, HC-05 Bluetooth SPP Firmware & Android Jetpack Compose App'
+                : 'ESP32 MiniCast — Interactive Robotic Eye, Bluetooth Classic SPP Firmware & Android Jetpack Compose App',
             private: isPrivate,
             auto_init: true,
           }),
         })) as typeof repo;
-        // Allow GitHub to finish initializing the initial commit
-        await new Promise((r) => setTimeout(r, 1200));
+        await new Promise((r) => setTimeout(r, 1500));
       }
 
       const branch = repo.default_branch || 'main';
@@ -324,32 +362,33 @@ async function startServer() {
         session.token
       )) as { tree: { sha: string } };
 
-      const androidFiles = collectFiles(ANDROID_DIR, 'android');
-      const firmwareFiles = collectFiles(FIRMWARE_DIR, 'firmware');
-
-      const filesToPush: Array<{ path: string; content: string }> = [
-        ...androidFiles.map((f) => ({
-          path: f.relativePath.startsWith('.github/')
-            ? f.relativePath
-            : `android-project/${f.relativePath}`,
-          content: f.content,
-        })),
-        ...firmwareFiles.map((f) => ({
-          path: `esp32-firmware/${f.relativePath}`,
-          content: f.content,
-        })),
-      ];
-
-      // Also expose root .github/workflows/build-apk.yml so GitHub Actions triggers automatically
-      const workflowFile = androidFiles.find((f) => f.relativePath.endsWith('build-apk.yml'));
-      if (workflowFile) {
-        filesToPush.push({
-          path: '.github/workflows/build-apk.yml',
-          content: workflowFile.content,
-        });
+      let filesToPush: Array<{ path: string; content: string }> = [];
+      if (targetBoard === 'nano') {
+        filesToPush = buildNanoBundleFiles();
+      } else {
+        const androidFiles = collectFiles(ANDROID_DIR, 'android');
+        const firmwareFiles = collectFiles(FIRMWARE_DIR, 'firmware');
+        filesToPush = [
+          ...androidFiles.map((f) => ({
+            path: f.relativePath.startsWith('.github/')
+              ? f.relativePath
+              : `android-project/${f.relativePath}`,
+            content: f.content,
+          })),
+          ...firmwareFiles.map((f) => ({
+            path: `esp32-firmware/${f.relativePath}`,
+            content: f.content,
+          })),
+        ];
+        const rootWf = path.join(ROOT_DIR, '.github/workflows/build-apk.yml');
+        if (fs.existsSync(rootWf)) {
+          filesToPush.push({
+            path: '.github/workflows/build-apk.yml',
+            content: fs.readFileSync(rootWf, 'utf-8'),
+          });
+        }
       }
 
-      // Create blobs in parallel batches of 6
       const treeEntries: Array<{ path: string; mode: string; type: string; sha: string }> = [];
       for (let i = 0; i < filesToPush.length; i += 6) {
         const batch = filesToPush.slice(i, i + 6);
@@ -392,7 +431,10 @@ async function startServer() {
         {
           method: 'POST',
           body: JSON.stringify({
-            message: 'Push ESP32 MiniCast Android Studio project, ESP32 firmware & APK workflow',
+            message:
+              targetBoard === 'nano'
+                ? 'Push Arduino Nano Cast firmware, Android Studio project & APK release workflow'
+                : 'Push ESP32 MiniCast Android Studio project, ESP32 firmware & APK workflow',
             tree: newTree.sha,
             parents: [parentCommitSha],
           }),
@@ -415,6 +457,7 @@ async function startServer() {
         commitSha: newCommit.sha,
         filesCount: filesToPush.length,
         actionsUrl: `${repo.html_url}/actions`,
+        releasesUrl: `${repo.html_url}/releases`,
       });
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });

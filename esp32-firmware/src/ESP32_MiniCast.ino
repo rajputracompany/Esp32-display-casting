@@ -1,5 +1,5 @@
 /**
- * ESP32 MiniCast Firmware v1.2.0
+ * ESP32 MiniCast / ライダ Firmware v1.2.0
  * Hardware: Original ESP32 DevKit V1 (ESP32-WROOM-32)
  * Display:  1-inch Monochrome OLED 128x64 (SSD1306 I2C)
  * Pins:     SDA = GPIO 21, SCL = GPIO 22, I2C Addr = 0x3C (configurable)
@@ -23,6 +23,7 @@
 static constexpr uint8_t OLED_SDA_PIN = 21;
 static constexpr uint8_t OLED_SCL_PIN = 22;
 static constexpr uint8_t OLED_I2C_ADDR = 0x3C; // Change to 0x3D if your SSD1306 uses 0x3D
+static constexpr uint32_t FRAME_INTERVAL_MS = 33; // ~30 FPS smooth animation without I2C saturation
 
 Adafruit_SSD1306 display(MiniCastProtocol::OLED_WIDTH, MiniCastProtocol::OLED_HEIGHT, &Wire, -1);
 BluetoothSerial SerialBT;
@@ -36,12 +37,11 @@ struct MiniCastConfig {
   uint32_t customDisplayMs = 20000;     // Duration before custom display returns to eye
   uint8_t animSpeed = 6;                // 1..10
   uint8_t oledContrast = 200;           // 0..255
-  uint8_t scrollSpeed = 3;              // px per frame
+  uint8_t scrollSpeed = 3;              // px per frame (1..10)
   bool wakeAnimEnabled = true;
   EyeExpression defaultExpr = EyeExpression::NEUTRAL;
 } cfg;
 
-// Active display mode inside CUSTOM_DISPLAY
 enum class CustomMode : uint8_t {
   NONE = 0,
   STATIC_TEXT,
@@ -54,6 +54,8 @@ CustomMode activeCustomMode = CustomMode::NONE;
 MiniCastProtocol::DeviceState deviceState = MiniCastProtocol::DeviceState::BOOT;
 uint32_t lastActivityMs = 0;
 uint32_t stateEnteredMs = 0;
+uint32_t lastRenderMs = 0;
+bool prevBtClientConnected = false;
 
 // Text / Scroll state
 String currentText = "";
@@ -74,38 +76,24 @@ uint16_t rxBytesReceived = 0;
 // Line buffer for Bluetooth SPP
 String btLineBuffer;
 
-void setState(MiniCastProtocol::DeviceState next) {
-  deviceState = next;
-  stateEnteredMs = millis();
-  if (next == MiniCastProtocol::DeviceState::WAKE_ANIMATION) {
-    powerMgr.wakeFromSleep(cfg.oledContrast);
-    activeCustomMode = CustomMode::NONE;
-    if (cfg.wakeAnimEnabled) {
-      eyeRenderer.triggerWakeSequence();
-    } else {
-      eyeRenderer.setExpression(cfg.defaultExpr);
-      deviceState = MiniCastProtocol::DeviceState::IDLE_EYE;
+String sanitizeOledText(const String& raw) {
+  String out;
+  out.reserve(raw.length());
+  for (size_t i = 0; i < raw.length(); ++i) {
+    uint8_t ch = static_cast<uint8_t>(raw[i]);
+    if (ch >= 0x20 && ch <= 0x7E) {
+      out += static_cast<char>(ch);
+    } else if (ch == '\t') {
+      out += ' ';
     }
-  } else if (next == MiniCastProtocol::DeviceState::IDLE_EYE) {
-    activeCustomMode = CustomMode::NONE;
-    eyeRenderer.setExpression(cfg.defaultExpr);
-  } else if (next == MiniCastProtocol::DeviceState::SLEEP_ANIMATION) {
-    activeCustomMode = CustomMode::NONE;
-    eyeRenderer.triggerSleepSequence();
-  } else if (next == MiniCastProtocol::DeviceState::LOW_POWER_SLEEP) {
-    powerMgr.enterLowPowerSleep();
+    // Skip multi-byte UTF-8 glyphs unsupported by Adafruit_GFX 5x7 ASCII font
   }
-}
-
-void wakeIfSleeping() {
-  lastActivityMs = millis();
-  if (deviceState == MiniCastProtocol::DeviceState::LOW_POWER_SLEEP ||
-      deviceState == MiniCastProtocol::DeviceState::SLEEP_ANIMATION) {
-    setState(MiniCastProtocol::DeviceState::WAKE_ANIMATION);
-  }
+  out.trim();
+  return out;
 }
 
 void sendStatus() {
+  if (!SerialBT.hasClient()) return;
   uint8_t battPct = 100;
   uint16_t battMv = 4150;
   powerMgr.readBattery(battPct, battMv);
@@ -132,22 +120,132 @@ void sendStatus() {
   SerialBT.println(msg);
 }
 
+void setState(MiniCastProtocol::DeviceState next, bool preserveExpression = false) {
+  deviceState = next;
+  stateEnteredMs = millis();
+
+  if (next == MiniCastProtocol::DeviceState::WAKE_ANIMATION) {
+    powerMgr.wakeFromSleep(cfg.oledContrast);
+    activeCustomMode = CustomMode::NONE;
+    if (cfg.wakeAnimEnabled) {
+      eyeRenderer.triggerWakeSequence();
+    } else {
+      eyeRenderer.cancelSleepAndWakeFlags();
+      eyeRenderer.setExpression(preserveExpression ? eyeRenderer.getExpression() : cfg.defaultExpr);
+      deviceState = MiniCastProtocol::DeviceState::IDLE_EYE;
+    }
+  } else if (next == MiniCastProtocol::DeviceState::IDLE_EYE) {
+    powerMgr.wakeFromSleep(cfg.oledContrast);
+    activeCustomMode = CustomMode::NONE;
+    eyeRenderer.cancelSleepAndWakeFlags();
+    if (!preserveExpression) {
+      eyeRenderer.setExpression(cfg.defaultExpr);
+    }
+  } else if (next == MiniCastProtocol::DeviceState::CUSTOM_DISPLAY) {
+    powerMgr.wakeFromSleep(cfg.oledContrast);
+    eyeRenderer.cancelSleepAndWakeFlags();
+  } else if (next == MiniCastProtocol::DeviceState::SLEEP_ANIMATION) {
+    powerMgr.wakeFromSleep(cfg.oledContrast);
+    activeCustomMode = CustomMode::NONE;
+    eyeRenderer.triggerSleepSequence();
+  } else if (next == MiniCastProtocol::DeviceState::LOW_POWER_SLEEP) {
+    activeCustomMode = CustomMode::NONE;
+    powerMgr.enterLowPowerSleep();
+  }
+
+  sendStatus();
+}
+
+void wakeIfSleeping() {
+  lastActivityMs = millis();
+  if (deviceState == MiniCastProtocol::DeviceState::LOW_POWER_SLEEP ||
+      deviceState == MiniCastProtocol::DeviceState::SLEEP_ANIMATION ||
+      powerMgr.isSleeping()) {
+    powerMgr.wakeFromSleep(cfg.oledContrast);
+    eyeRenderer.cancelSleepAndWakeFlags();
+    deviceState = MiniCastProtocol::DeviceState::IDLE_EYE;
+  }
+}
+
 void renderStaticText() {
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
-  display.setTextWrap(true);
-  display.setTextSize(currentText.length() <= 16 ? 2 : 1);
+  display.setTextWrap(false);
 
-  int16_t x1, y1;
-  uint16_t tw, th;
-  display.getTextBounds(currentText, 0, 0, &x1, &y1, &tw, &th);
-  int16_t x = 4;
-  if (textAlign == "CENTER" && tw < 124) x = (128 - static_cast<int16_t>(tw)) / 2;
-  else if (textAlign == "RIGHT" && tw < 124) x = 124 - static_cast<int16_t>(tw);
-  int16_t y = max(4, (64 - static_cast<int16_t>(th)) / 2);
+  if (currentText.isEmpty()) {
+    display.display();
+    return;
+  }
 
-  display.setCursor(x, y);
-  display.print(currentText);
+  // Pick size 2 (12x16 px per char) only if text fits on <= 2 short lines cleanly; otherwise size 1 (6x8 px)
+  uint8_t textSize = (currentText.length() <= 10) ? 2 : 1;
+  uint8_t maxCharsPerLine = (textSize == 2) ? 10 : 20;
+  uint8_t lineH = (textSize == 2) ? 18 : 10;
+  uint8_t maxLines = (textSize == 2) ? 3 : 6;
+
+  // Word-wrap into lines so no word splits randomly off the right edge
+  String lines[6];
+  uint8_t lineCount = 0;
+  String remaining = currentText;
+  remaining.trim();
+
+  while (!remaining.isEmpty() && lineCount < maxLines) {
+    if (remaining.length() <= maxCharsPerLine) {
+      lines[lineCount++] = remaining;
+      remaining = "";
+      break;
+    }
+    int splitAt = remaining.lastIndexOf(' ', maxCharsPerLine);
+    if (splitAt <= 0) splitAt = maxCharsPerLine;
+    lines[lineCount] = remaining.substring(0, splitAt);
+    lines[lineCount].trim();
+    lineCount++;
+    remaining = remaining.substring(splitAt);
+    remaining.trim();
+  }
+
+  // If text overflowed size 2, fall back to size 1 for complete display
+  if (!remaining.isEmpty() && textSize == 2) {
+    textSize = 1;
+    maxCharsPerLine = 20;
+    lineH = 10;
+    maxLines = 6;
+    lineCount = 0;
+    remaining = currentText;
+    remaining.trim();
+    while (!remaining.isEmpty() && lineCount < maxLines) {
+      if (remaining.length() <= maxCharsPerLine) {
+        lines[lineCount++] = remaining;
+        remaining = "";
+        break;
+      }
+      int splitAt = remaining.lastIndexOf(' ', maxCharsPerLine);
+      if (splitAt <= 0) splitAt = maxCharsPerLine;
+      lines[lineCount] = remaining.substring(0, splitAt);
+      lines[lineCount].trim();
+      lineCount++;
+      remaining = remaining.substring(splitAt);
+      remaining.trim();
+    }
+  }
+
+  display.setTextSize(textSize);
+  int16_t totalH = lineCount * lineH;
+  int16_t startY = max<int16_t>(2, (64 - totalH) / 2);
+
+  for (uint8_t i = 0; i < lineCount; ++i) {
+    int16_t x1 = 0, y1 = 0;
+    uint16_t tw = 0, th = 0;
+    display.getTextBounds(lines[i], 0, 0, &x1, &y1, &tw, &th);
+    int16_t x = 4;
+    if (textAlign == "CENTER") {
+      x = max<int16_t>(0, (128 - static_cast<int16_t>(tw)) / 2);
+    } else if (textAlign == "RIGHT") {
+      x = max<int16_t>(0, 124 - static_cast<int16_t>(tw));
+    }
+    display.setCursor(x, startY + i * lineH);
+    display.print(lines[i]);
+  }
   display.display();
 }
 
@@ -157,15 +255,15 @@ void renderScrollText() {
   display.setTextWrap(false);
   display.setTextSize(2);
 
-  int16_t x1, y1;
-  uint16_t tw, th;
+  int16_t x1 = 0, y1 = 0;
+  uint16_t tw = 0, th = 0;
   display.getTextBounds(currentText, 0, 0, &x1, &y1, &tw, &th);
   display.setCursor(scrollX, 24);
   display.print(currentText);
   display.display();
 
   scrollX -= cfg.scrollSpeed;
-  if (scrollX < -static_cast<int16_t>(tw) - 8) {
+  if (scrollX < -static_cast<int16_t>(tw) - 10) {
     scrollX = 128;
   }
 }
@@ -180,6 +278,7 @@ void renderBuiltinAnimation() {
     display.fillCircle(x, y, 8, SSD1306_WHITE);
     display.drawCircle(x, y, 13, SSD1306_WHITE);
   } else if (activeAnimName == "HEARTBEAT") {
+    int16_t prevY = 32;
     for (int16_t x = 0; x < 128; ++x) {
       float p = fmodf((x * 0.09f) - animPhase * 2.0f, 6.283f);
       if (p < 0) p += 6.283f;
@@ -187,7 +286,8 @@ void renderBuiltinAnimation() {
       if (p > 2.5f && p < 2.9f) y = 14;
       else if (p >= 2.9f && p < 3.2f) y = 50;
       else if (p >= 3.2f && p < 3.6f) y = 24;
-      display.drawPixel(x, y, SSD1306_WHITE);
+      if (x > 0) display.drawLine(x - 1, prevY, x, y, SSD1306_WHITE);
+      prevY = y;
     }
   } else if (activeAnimName == "AUDIO_BARS") {
     for (uint8_t i = 0; i < 16; ++i) {
@@ -195,7 +295,6 @@ void renderBuiltinAnimation() {
       display.fillRect(i * 8 + 1, 64 - h, 6, h, SSD1306_WHITE);
     }
   } else {
-    // STARFIELD / MATRIX fallback
     for (uint8_t i = 0; i < 24; ++i) {
       int16_t sx = (i * 37 + static_cast<int16_t>(animPhase * 18.0f * ((i % 3) + 1))) % 128;
       int16_t sy = (i * 19) % 64;
@@ -225,10 +324,69 @@ void handleCommand(const String& rawLine) {
     return;
   }
 
+  // Handle EYE|SLEEP directly without waking up first!
+  if (cmd == "EYE") {
+    String arg = rest;
+    arg.toUpperCase();
+    arg.trim();
+
+    if (arg == "SLEEP") {
+      lastActivityMs = millis();
+      if (deviceState != MiniCastProtocol::DeviceState::LOW_POWER_SLEEP &&
+          deviceState != MiniCastProtocol::DeviceState::SLEEP_ANIMATION) {
+        setState(MiniCastProtocol::DeviceState::SLEEP_ANIMATION);
+      } else {
+        sendStatus();
+      }
+      SerialBT.println("OK|EYE|SLEEP");
+      return;
+    }
+
+    wakeIfSleeping();
+
+    if (arg == "BLINK") {
+      // Preserve current expression instead of resetting to defaultExpr!
+      setState(MiniCastProtocol::DeviceState::IDLE_EYE, true);
+      eyeRenderer.triggerBlink();
+    } else if (arg == "WAKE") {
+      setState(MiniCastProtocol::DeviceState::WAKE_ANIMATION);
+    } else if (arg == "IDLE") {
+      eyeRenderer.setIdleEnabled(true);
+      setState(MiniCastProtocol::DeviceState::IDLE_EYE, true);
+    } else if (arg == "LOOK_LEFT") {
+      setState(MiniCastProtocol::DeviceState::IDLE_EYE, true);
+      eyeRenderer.setLook(-0.9f, 0.0f);
+    } else if (arg == "LOOK_RIGHT") {
+      setState(MiniCastProtocol::DeviceState::IDLE_EYE, true);
+      eyeRenderer.setLook(0.9f, 0.0f);
+    } else if (arg == "LOOK_CENTER") {
+      setState(MiniCastProtocol::DeviceState::IDLE_EYE, true);
+      eyeRenderer.setLook(0.0f, 0.0f);
+    } else {
+      EyeExpression expr;
+      if (EyeRenderer::parseExpression(arg, expr)) {
+        activeCustomMode = CustomMode::NONE;
+        deviceState = MiniCastProtocol::DeviceState::IDLE_EYE;
+        stateEnteredMs = millis();
+        powerMgr.wakeFromSleep(cfg.oledContrast);
+        eyeRenderer.setExpression(expr);
+        eyeRenderer.render(millis());
+        sendStatus();
+      } else {
+        SerialBT.println("ERR|BAD_EXPR|" + arg);
+        return;
+      }
+    }
+    SerialBT.println("OK|EYE|" + arg);
+    return;
+  }
+
   wakeIfSleeping();
 
   if (cmd == "CLEAR") {
-    activeCustomMode = CustomMode::NONE;
+    activeCustomMode = CustomMode::STATIC_TEXT;
+    currentText = "";
+    setState(MiniCastProtocol::DeviceState::CUSTOM_DISPLAY);
     display.clearDisplay();
     display.display();
     SerialBT.println("OK|CLEAR");
@@ -237,20 +395,23 @@ void handleCommand(const String& rawLine) {
 
   if (cmd == "TEXT") {
     int alignSep = rest.indexOf('|');
+    String parsedText;
     if (alignSep > 0) {
       String maybeAlign = rest.substring(0, alignSep);
       maybeAlign.toUpperCase();
       if (maybeAlign == "LEFT" || maybeAlign == "CENTER" || maybeAlign == "RIGHT") {
         textAlign = maybeAlign;
-        currentText = rest.substring(alignSep + 1);
+        parsedText = rest.substring(alignSep + 1);
       } else {
         textAlign = "CENTER";
-        currentText = rest;
+        parsedText = rest;
       }
     } else {
       textAlign = "CENTER";
-      currentText = rest;
+      parsedText = rest;
     }
+    currentText = sanitizeOledText(parsedText);
+    if (currentText.isEmpty()) currentText = " ";
     activeCustomMode = CustomMode::STATIC_TEXT;
     setState(MiniCastProtocol::DeviceState::CUSTOM_DISPLAY);
     renderStaticText();
@@ -260,60 +421,25 @@ void handleCommand(const String& rawLine) {
 
   if (cmd == "SCROLL") {
     int spdSep = rest.indexOf('|');
+    String parsedText;
     if (spdSep > 0) {
       int spd = rest.substring(0, spdSep).toInt();
       if (spd >= 1 && spd <= 10) {
         cfg.scrollSpeed = static_cast<uint8_t>(spd);
-        currentText = rest.substring(spdSep + 1);
+        parsedText = rest.substring(spdSep + 1);
       } else {
-        currentText = rest;
+        parsedText = rest;
       }
     } else {
-      currentText = rest;
+      parsedText = rest;
     }
+    currentText = sanitizeOledText(parsedText);
+    if (currentText.isEmpty()) currentText = " ";
     scrollX = 128;
     activeCustomMode = CustomMode::SCROLL_TEXT;
     setState(MiniCastProtocol::DeviceState::CUSTOM_DISPLAY);
+    renderScrollText();
     SerialBT.println("OK|SCROLL");
-    return;
-  }
-
-  if (cmd == "EYE") {
-    String arg = rest;
-    arg.toUpperCase();
-    arg.trim();
-    if (arg == "BLINK") {
-      setState(MiniCastProtocol::DeviceState::IDLE_EYE);
-      eyeRenderer.triggerBlink();
-    } else if (arg == "SLEEP") {
-      setState(MiniCastProtocol::DeviceState::SLEEP_ANIMATION);
-    } else if (arg == "WAKE") {
-      setState(MiniCastProtocol::DeviceState::WAKE_ANIMATION);
-    } else if (arg == "IDLE") {
-      eyeRenderer.setIdleEnabled(true);
-      setState(MiniCastProtocol::DeviceState::IDLE_EYE);
-    } else if (arg == "LOOK_LEFT") {
-      setState(MiniCastProtocol::DeviceState::IDLE_EYE);
-      eyeRenderer.setLook(-0.9f, 0.0f);
-    } else if (arg == "LOOK_RIGHT") {
-      setState(MiniCastProtocol::DeviceState::IDLE_EYE);
-      eyeRenderer.setLook(0.9f, 0.0f);
-    } else if (arg == "LOOK_CENTER") {
-      setState(MiniCastProtocol::DeviceState::IDLE_EYE);
-      eyeRenderer.setLook(0.0f, 0.0f);
-    } else {
-      EyeExpression expr;
-      if (EyeRenderer::parseExpression(arg, expr)) {
-        activeCustomMode = CustomMode::NONE;
-        deviceState = MiniCastProtocol::DeviceState::IDLE_EYE;
-        stateEnteredMs = millis();
-        eyeRenderer.setExpression(expr);
-      } else {
-        SerialBT.println("ERR|BAD_EXPR|" + arg);
-        return;
-      }
-    }
-    SerialBT.println("OK|EYE|" + arg);
     return;
   }
 
@@ -326,6 +452,8 @@ void handleCommand(const String& rawLine) {
     deviceState = MiniCastProtocol::DeviceState::IDLE_EYE;
     stateEnteredMs = millis();
     eyeRenderer.setExpression(expr);
+    eyeRenderer.render(millis());
+    sendStatus();
     SerialBT.println("OK|EYE|" + cmd);
     return;
   }
@@ -335,12 +463,13 @@ void handleCommand(const String& rawLine) {
     a.toUpperCase();
     a.trim();
     if (a == "STOP") {
-      setState(MiniCastProtocol::DeviceState::IDLE_EYE);
+      setState(MiniCastProtocol::DeviceState::IDLE_EYE, true);
     } else {
       activeAnimName = a;
       animPhase = 0.0f;
       activeCustomMode = CustomMode::BUILTIN_ANIM;
       setState(MiniCastProtocol::DeviceState::CUSTOM_DISPLAY);
+      renderBuiltinAnimation();
     }
     SerialBT.println("OK|ANIM|" + a);
     return;
@@ -355,17 +484,22 @@ void handleCommand(const String& rawLine) {
     String key = rest.substring(0, sep);
     String val = rest.substring(sep + 1);
     key.toUpperCase();
+    val.trim();
 
-    if (key == "SLEEP_MS") cfg.sleepTimeoutMs = max(5000L, val.toInt());
-    else if (key == "DISPLAY_MS") cfg.customDisplayMs = max(3000L, val.toInt());
+    if (key == "SLEEP_MS") cfg.sleepTimeoutMs = max<long>(5000L, val.toInt());
+    else if (key == "DISPLAY_MS") cfg.customDisplayMs = max<long>(3000L, val.toInt());
     else if (key == "SPEED") {
       cfg.animSpeed = constrain(val.toInt(), 1, 10);
       eyeRenderer.setSpeed(cfg.animSpeed);
+    } else if (key == "SCROLL_SPEED") {
+      cfg.scrollSpeed = constrain(val.toInt(), 1, 10);
     } else if (key == "CONTRAST") {
-      cfg.oledContrast = constrain(val.toInt(), 0, 255);
+      cfg.oledContrast = constrain(val.toInt(), 5, 255);
       powerMgr.setOledContrast(cfg.oledContrast);
     } else if (key == "WAKE_ANIM") {
       cfg.wakeAnimEnabled = (val == "1" || val == "true");
+    } else if (key == "IDLE") {
+      eyeRenderer.setIdleEnabled(val == "1" || val == "true");
     } else if (key == "DEFAULT_EXPR") {
       EyeRenderer::parseExpression(val, cfg.defaultExpr);
     }
@@ -401,7 +535,7 @@ void handleCommand(const String& rawLine) {
     return;
   }
 
-  // IMG_DATA|<offsetBytes>|<hexPayload>|<xorHex>
+  // IMG_DATA|<chunkIndex>|<hexPayload>|<xorHex>
   if (cmd == "IMG_DATA") {
     if (!rxActive) {
       SerialBT.println("NAK|0|NO_SESSION");
@@ -433,7 +567,7 @@ void handleCommand(const String& rawLine) {
       return;
     }
     memcpy(rxBitmap + offset, temp, decodedLen);
-    rxBytesReceived = max<uint16_t>(rxBytesReceived, offset + decodedLen);
+    rxBytesReceived = max<uint16_t>(rxBytesReceived, static_cast<uint16_t>(offset + decodedLen));
     SerialBT.println("ACK|" + String(chunkIndex));
     return;
   }
@@ -463,31 +597,20 @@ void handleCommand(const String& rawLine) {
   SerialBT.println("ERR|UNKNOWN_CMD|" + cmd);
 }
 
-void setup() {
-  Serial.begin(115200);
-  Wire.begin(OLED_SDA_PIN, OLED_SCL_PIN);
-
-  if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR)) {
-    Serial.println("[MiniCast] SSD1306 allocation/I2C failed!");
-    for (;;) delay(1000);
+void pollBluetooth() {
+  bool clientConnected = SerialBT.hasClient();
+  if (clientConnected && !prevBtClientConnected) {
+    prevBtClientConnected = true;
+    btLineBuffer = "";
+    lastActivityMs = millis();
+    delay(40);
+    sendStatus();
+  } else if (!clientConnected && prevBtClientConnected) {
+    prevBtClientConnected = false;
+    btLineBuffer = "";
+    rxActive = false;
   }
 
-  powerMgr.begin(&display);
-  powerMgr.setOledContrast(cfg.oledContrast);
-  eyeRenderer.begin(&display);
-  eyeRenderer.setSpeed(cfg.animSpeed);
-
-  SerialBT.begin(cfg.deviceName);
-  Serial.println("[MiniCast] Bluetooth Classic SPP started: " + cfg.deviceName);
-
-  lastActivityMs = millis();
-  setState(MiniCastProtocol::DeviceState::WAKE_ANIMATION);
-}
-
-void loop() {
-  uint32_t now = millis();
-
-  // 1. Read incoming Bluetooth Classic SPP lines without blocking
   while (SerialBT.available()) {
     char c = static_cast<char>(SerialBT.read());
     if (c == '\n') {
@@ -497,8 +620,48 @@ void loop() {
       if (btLineBuffer.length() < 512) btLineBuffer += c;
     }
   }
+}
 
-  // 2. State Machine Transitions
+void setup() {
+  Serial.begin(115200);
+  btLineBuffer.reserve(256);
+  currentText.reserve(128);
+
+  // Initialize I2C at 400 kHz before display.begin for smooth non-blocking OLED FPS
+  Wire.begin(OLED_SDA_PIN, OLED_SCL_PIN);
+  Wire.setClock(400000);
+
+  if (!display.begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDR)) {
+    Serial.println("[MiniCast] SSD1306 allocation/I2C failed!");
+    for (;;) delay(1000);
+  }
+  // Re-assert 400 kHz I2C clock after Adafruit_SSD1306 begin
+  Wire.setClock(400000);
+
+  powerMgr.begin(&display);
+  powerMgr.setOledContrast(cfg.oledContrast);
+  eyeRenderer.begin(&display);
+  eyeRenderer.setSpeed(cfg.animSpeed);
+
+  SerialBT.begin(cfg.deviceName);
+  SerialBT.setTimeout(50);
+  Serial.println("[MiniCast] Bluetooth Classic SPP started: " + cfg.deviceName);
+
+  lastActivityMs = millis();
+  lastRenderMs = millis();
+  setState(MiniCastProtocol::DeviceState::WAKE_ANIMATION);
+}
+
+void loop() {
+  pollBluetooth();
+
+  uint32_t now = millis();
+  if (now - lastRenderMs < FRAME_INTERVAL_MS) {
+    delay(2);
+    return;
+  }
+  lastRenderMs = now;
+
   switch (deviceState) {
     case MiniCastProtocol::DeviceState::WAKE_ANIMATION:
       eyeRenderer.update(now);
@@ -533,8 +696,7 @@ void loop() {
       break;
 
     case MiniCastProtocol::DeviceState::LOW_POWER_SLEEP:
-      // BT Modem Sleep active; low polling delay
-      delay(40);
+      delay(15);
       return;
 
     default:
@@ -542,5 +704,6 @@ void loop() {
       break;
   }
 
-  delay(22); // ~45 fps OLED refresh
+  // Drain any bytes that arrived during I2C display flush
+  pollBluetooth();
 }

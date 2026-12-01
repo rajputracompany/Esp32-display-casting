@@ -35,20 +35,18 @@ class SettingsManager(
         return MiniCastSettings(
             deviceName = prefs.getString("device_name", "ESP32-MiniCast") ?: "ESP32-MiniCast",
             isAdvancedMode = prefs.getBoolean("advanced_mode", false),
-            sleepTimeoutSec = prefs.getInt("sleep_timeout", 45),
-            customDisplayTimeoutSec = prefs.getInt("display_timeout", 20),
+            sleepTimeoutSec = prefs.getInt("sleep_timeout", 45).coerceIn(10, 180),
+            customDisplayTimeoutSec = prefs.getInt("display_timeout", 20).coerceIn(5, 120),
             wakeAnimationEnabled = prefs.getBoolean("wake_anim", true),
             defaultExpression = expr,
-            animationSpeed = prefs.getInt("anim_speed", 6),
-            displayContrast = prefs.getInt("contrast", 200),
-            scrollSpeed = prefs.getInt("scroll_speed", 3),
+            animationSpeed = prefs.getInt("anim_speed", 6).coerceIn(1, 10),
+            displayContrast = prefs.getInt("contrast", 200).coerceIn(10, 255),
+            scrollSpeed = prefs.getInt("scroll_speed", 3).coerceIn(1, 10),
             defaultMode = prefs.getString("default_mode", "EYE") ?: "EYE"
         )
     }
 
-    suspend fun updateAndSync(transform: (MiniCastSettings) -> MiniCastSettings) {
-        val next = transform(_settings.value)
-        _settings.value = next
+    private fun persist(next: MiniCastSettings) {
         prefs.edit()
             .putString("device_name", next.deviceName)
             .putBoolean("advanced_mode", next.isAdvancedMode)
@@ -61,12 +59,55 @@ class SettingsManager(
             .putInt("scroll_speed", next.scrollSpeed)
             .putString("default_mode", next.defaultMode)
             .apply()
+    }
 
-        btService.sendCommand(BluetoothProtocol.cmdConfig("SLEEP_MS", (next.sleepTimeoutSec * 1000).toString()))
-        btService.sendCommand(BluetoothProtocol.cmdConfig("DISPLAY_MS", (next.customDisplayTimeoutSec * 1000).toString()))
-        btService.sendCommand(BluetoothProtocol.cmdConfig("SPEED", next.animationSpeed.toString()))
-        btService.sendCommand(BluetoothProtocol.cmdConfig("CONTRAST", next.displayContrast.toString()))
-        btService.sendCommand(BluetoothProtocol.cmdConfig("WAKE_ANIM", if (next.wakeAnimationEnabled) "1" else "0"))
-        btService.sendCommand(BluetoothProtocol.cmdConfig("DEFAULT_EXPR", next.defaultExpression.wireName))
+    /** Immediate UI + local persistence update without flooding Bluetooth during slider drags. */
+    fun updateLocal(transform: (MiniCastSettings) -> MiniCastSettings): MiniCastSettings {
+        val next = transform(_settings.value)
+        _settings.value = next
+        persist(next)
+        return next
+    }
+
+    /** Updates local settings and transmits only the keys that changed to the ESP32. */
+    suspend fun updateAndSync(transform: (MiniCastSettings) -> MiniCastSettings) {
+        val prev = _settings.value
+        val next = updateLocal(transform)
+        if (!btService.isConnected()) return
+
+        if (next.sleepTimeoutSec != prev.sleepTimeoutSec) {
+            btService.sendCommand(BluetoothProtocol.cmdConfig("SLEEP_MS", (next.sleepTimeoutSec * 1000).toString()))
+        }
+        if (next.customDisplayTimeoutSec != prev.customDisplayTimeoutSec) {
+            btService.sendCommand(BluetoothProtocol.cmdConfig("DISPLAY_MS", (next.customDisplayTimeoutSec * 1000).toString()))
+        }
+        if (next.animationSpeed != prev.animationSpeed) {
+            btService.sendCommand(BluetoothProtocol.cmdConfig("SPEED", next.animationSpeed.toString()))
+        }
+        if (next.scrollSpeed != prev.scrollSpeed) {
+            btService.sendCommand(BluetoothProtocol.cmdConfig("SCROLL_SPEED", next.scrollSpeed.toString()))
+        }
+        if (next.displayContrast != prev.displayContrast) {
+            btService.sendCommand(BluetoothProtocol.cmdConfig("CONTRAST", next.displayContrast.toString()))
+        }
+        if (next.wakeAnimationEnabled != prev.wakeAnimationEnabled) {
+            btService.sendCommand(BluetoothProtocol.cmdConfig("WAKE_ANIM", if (next.wakeAnimationEnabled) "1" else "0"))
+        }
+        if (next.defaultExpression != prev.defaultExpression) {
+            btService.sendCommand(BluetoothProtocol.cmdConfig("DEFAULT_EXPR", next.defaultExpression.wireName))
+        }
+    }
+
+    /** Sends all active configuration settings once right after Bluetooth connect/reconnect. */
+    suspend fun syncAllToDevice() {
+        if (!btService.isConnected()) return
+        val cur = _settings.value
+        btService.sendCommand(BluetoothProtocol.cmdConfig("SLEEP_MS", (cur.sleepTimeoutSec * 1000).toString()))
+        btService.sendCommand(BluetoothProtocol.cmdConfig("DISPLAY_MS", (cur.customDisplayTimeoutSec * 1000).toString()))
+        btService.sendCommand(BluetoothProtocol.cmdConfig("SPEED", cur.animationSpeed.toString()))
+        btService.sendCommand(BluetoothProtocol.cmdConfig("SCROLL_SPEED", cur.scrollSpeed.toString()))
+        btService.sendCommand(BluetoothProtocol.cmdConfig("CONTRAST", cur.displayContrast.toString()))
+        btService.sendCommand(BluetoothProtocol.cmdConfig("WAKE_ANIM", if (cur.wakeAnimationEnabled) "1" else "0"))
+        btService.sendCommand(BluetoothProtocol.cmdConfig("DEFAULT_EXPR", cur.defaultExpression.wireName))
     }
 }

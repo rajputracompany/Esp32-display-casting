@@ -15,12 +15,12 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minicast.app.bluetooth.BluetoothProtocol
 import com.minicast.app.bluetooth.BuiltinAnimation
@@ -59,15 +60,22 @@ import com.minicast.app.display.TransferState
 import com.minicast.app.ui.theme.ElectricCyan
 import com.minicast.app.ui.theme.GraphiteBorder
 import com.minicast.app.ui.theme.GraphiteSurface
+import com.minicast.app.ui.theme.StatusAmber
+import com.minicast.app.ui.theme.StatusGreen
 import com.minicast.app.ui.theme.TextMuted
 import com.minicast.app.ui.theme.TextPrimary
+import kotlin.math.roundToInt
 
 @Composable
 fun DisplayStudioScreen(
+    isConnected: Boolean,
     isAdvancedMode: Boolean,
+    scrollSpeed: Int,
     transferState: TransferState,
     onSendStaticText: (String, TextAlignment) -> Unit,
     onSendScrollText: (String) -> Unit,
+    onScrollSpeedPreview: (Int) -> Unit,
+    onScrollSpeedCommit: () -> Unit,
     onClearScreen: () -> Unit,
     onSendBitmap: (ByteArray) -> Unit,
     onStartAnimation: (BuiltinAnimation) -> Unit,
@@ -82,7 +90,7 @@ fun DisplayStudioScreen(
                 Tab(
                     selected = selectedTab == idx,
                     onClick = { selectedTab = idx },
-                    text = { Text(title) }
+                    text = { Text(title, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 )
             }
         }
@@ -94,8 +102,22 @@ fun DisplayStudioScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (!isConnected) {
+                Text(
+                    "Bluetooth not connected — pair and connect on the Home tab to cast to OLED.",
+                    color = StatusAmber
+                )
+            }
             when (selectedTab) {
-                0 -> TextStudioTab(onSendStaticText, onSendScrollText, onClearScreen)
+                0 -> TextStudioTab(
+                    isConnected = isConnected,
+                    scrollSpeed = scrollSpeed,
+                    onSendStaticText = onSendStaticText,
+                    onSendScrollText = onSendScrollText,
+                    onScrollSpeedPreview = onScrollSpeedPreview,
+                    onScrollSpeedCommit = onScrollSpeedCommit,
+                    onClearScreen = onClearScreen
+                )
                 1 -> ImageStudioTab(isAdvancedMode, transferState, onSendBitmap)
                 2 -> PixelArtStudioTab(transferState, onSendBitmap)
                 3 -> AnimationStudioTab(onStartAnimation, onStopAnimation)
@@ -106,18 +128,26 @@ fun DisplayStudioScreen(
 
 @Composable
 private fun TextStudioTab(
+    isConnected: Boolean,
+    scrollSpeed: Int,
     onSendStaticText: (String, TextAlignment) -> Unit,
     onSendScrollText: (String) -> Unit,
+    onScrollSpeedPreview: (Int) -> Unit,
+    onScrollSpeedCommit: () -> Unit,
     onClearScreen: () -> Unit
 ) {
-    var text by remember { mutableStateOf("Hello ライダ!") }
+    var text by remember { mutableStateOf("Hello Rider!") }
     var alignment by remember { mutableStateOf(TextAlignment.CENTER) }
     var scrolling by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
 
     OutlinedTextField(
         value = text,
-        onValueChange = { text = it },
-        label = { Text("OLED Message") },
+        onValueChange = {
+            text = it
+            feedback = null
+        },
+        label = { Text("OLED Message (ASCII)") },
         modifier = Modifier.fillMaxWidth()
     )
 
@@ -125,24 +155,75 @@ private fun TextStudioTab(
         TextAlignment.entries.forEach { align ->
             OutlinedButton(
                 onClick = { alignment = align },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 46.dp),
+                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
             ) {
-                Text(align.label, color = if (alignment == align) ElectricCyan else TextPrimary)
+                Text(
+                    align.label,
+                    color = if (alignment == align) ElectricCyan else TextPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth()
+    ) {
         Text("Scrolling Marquee", color = TextPrimary)
         Switch(checked = scrolling, onCheckedChange = { scrolling = it })
     }
 
+    if (scrolling) {
+        Column {
+            Text("Scroll Speed: $scrollSpeed/10", color = TextMuted)
+            Slider(
+                value = scrollSpeed.toFloat(),
+                onValueChange = { onScrollSpeedPreview(it.roundToInt().coerceIn(1, 10)) },
+                onValueChangeFinished = onScrollSpeedCommit,
+                valueRange = 1f..10f,
+                steps = 8
+            )
+        }
+    }
+
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
-            onClick = { if (scrolling) onSendScrollText(text) else onSendStaticText(text, alignment) },
-            modifier = Modifier.weight(1f)
-        ) { Text("Send to ライダ") }
-        OutlinedButton(onClick = onClearScreen) { Text("Clear") }
+            onClick = {
+                if (!isConnected) {
+                    feedback = "Not connected to ESP32 Bluetooth"
+                } else {
+                    if (scrolling) onSendScrollText(text) else onSendStaticText(text, alignment)
+                    feedback = "Sent \"${text.trim().ifEmpty { " " }}\" to OLED"
+                }
+            },
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 46.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+        ) {
+            Text("Send to ライダ", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
+        OutlinedButton(
+            onClick = {
+                onClearScreen()
+                feedback = if (isConnected) "OLED cleared" else "Not connected to ESP32 Bluetooth"
+            },
+            modifier = Modifier.heightIn(min = 46.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Text("Clear", maxLines = 1, softWrap = false)
+        }
+    }
+
+    feedback?.let { msg ->
+        Text(msg, color = if (isConnected) StatusGreen else StatusAmber)
     }
 }
 
@@ -172,8 +253,8 @@ private fun ImageStudioTab(
         }
     }
 
-    Button(onClick = { launcher.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
-        Text("Import Image from Gallery")
+    Button(onClick = { launcher.launch("image/*") }, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
+        Text("Import Image from Gallery", maxLines = 1, softWrap = false)
     }
 
     sourceBitmap?.let { bmp ->
@@ -211,8 +292,8 @@ private fun ImageStudioTab(
 
         Button(
             onClick = { onSendBitmap(converted.packedBytes) },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Cast Image to OLED") }
+            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+        ) { Text("Cast Image to OLED", maxLines = 1, softWrap = false) }
     }
 }
 
@@ -269,11 +350,19 @@ private fun PixelArtStudioTab(
     }
 
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick = { eraseMode = !eraseMode }, modifier = Modifier.weight(1f)) {
-            Text(if (eraseMode) "Mode: Erase" else "Mode: Draw")
+        OutlinedButton(
+            onClick = { eraseMode = !eraseMode },
+            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+        ) {
+            Text(if (eraseMode) "Mode: Erase" else "Mode: Draw", maxLines = 1, softWrap = false)
         }
-        OutlinedButton(onClick = { grid = BooleanArray(w * h) }, modifier = Modifier.weight(1f)) {
-            Text("Clear Canvas")
+        OutlinedButton(
+            onClick = { grid = BooleanArray(w * h) },
+            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
+        ) {
+            Text("Clear Canvas", maxLines = 1, softWrap = false)
         }
     }
 
@@ -283,8 +372,8 @@ private fun PixelArtStudioTab(
 
     Button(
         onClick = { onSendBitmap(ImageConverter.packBooleanGrid(grid)) },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Send Artwork to ライダ") }
+        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+    ) { Text("Send Artwork to ライダ", maxLines = 1, softWrap = false) }
 }
 
 @Composable
@@ -295,11 +384,12 @@ private fun AnimationStudioTab(
     BuiltinAnimation.entries.forEach { anim ->
         OutlinedButton(
             onClick = { onStartAnimation(anim) },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Play ${anim.label}") }
+            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+        ) {
+            Text("Start ${anim.label}", maxLines = 1, softWrap = false)
+        }
     }
-    Spacer(Modifier.height(4.dp))
-    Button(onClick = onStopAnimation, modifier = Modifier.fillMaxWidth()) {
-        Text("Return to Robotic Eye")
+    Button(onClick = onStopAnimation, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
+        Text("Return to Robotic Eye", maxLines = 1, softWrap = false)
     }
 }

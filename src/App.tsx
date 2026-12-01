@@ -96,8 +96,8 @@ export default function App() {
       setWakeCount((c) => c + 1);
       setDeviceState('WAKE_ANIMATION');
       setTimeout(() => {
-        setDeviceState('IDLE_EYE');
-        setExpression(settings.defaultExpression);
+        setDeviceState((curr) => (curr === 'WAKE_ANIMATION' ? 'IDLE_EYE' : curr));
+        setExpression((currExpr) => (currExpr === 'SLEEPY' ? settings.defaultExpression : currExpr));
       }, 900);
     }
   }, [deviceState, markActivity, settings.defaultExpression]);
@@ -189,8 +189,8 @@ export default function App() {
     logPacket('TX', 'EYE|WAKE');
     logPacket('RX', 'OK|EYE|WAKE');
     setTimeout(() => {
-      setDeviceState('IDLE_EYE');
-      setExpression(settings.defaultExpression);
+      setDeviceState((curr) => (curr === 'WAKE_ANIMATION' ? 'IDLE_EYE' : curr));
+      setExpression((currExpr) => (currExpr === 'HAPPY' ? settings.defaultExpression : currExpr));
     }, 1100);
   };
 

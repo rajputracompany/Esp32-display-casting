@@ -120,6 +120,7 @@ export const EyeControlPanel: React.FC<EyeControlPanelProps> = ({
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {EXPRESSION_META.map((item) => {
             const active = selectedExpression === item.id;
+            const isCurious = item.id === 'CURIOUS';
             return (
               <button
                 key={item.id}
@@ -127,12 +128,20 @@ export const EyeControlPanel: React.FC<EyeControlPanelProps> = ({
                 onClick={() => onSelectExpression(item.id)}
                 className={`group flex min-h-[84px] flex-col items-start justify-between rounded-xl border p-3.5 text-left transition-all ${
                   active
-                    ? 'border-cyan-400 bg-cyan-400/10'
-                    : 'border-[#232B3D] bg-[#0D1119] hover:border-slate-600'
+                    ? isCurious
+                      ? 'border-amber-400 bg-amber-400/10'
+                      : 'border-cyan-400 bg-cyan-400/10'
+                    : isCurious
+                      ? 'border-amber-500/30 bg-[#0D1119] hover:border-amber-400/60'
+                      : 'border-[#232B3D] bg-[#0D1119] hover:border-slate-600'
                 }`}
               >
                 <div className="flex w-full items-center justify-between">
-                  <span className={`text-sm font-semibold ${active ? 'text-cyan-300' : 'text-slate-100'}`}>
+                  <span
+                    className={`text-sm font-semibold ${
+                      active ? (isCurious ? 'text-amber-300' : 'text-cyan-300') : 'text-slate-100'
+                    }`}
+                  >
                     {item.label}
                   </span>
                   <MiniExpressionGlyph expression={item.id} active={active} />
@@ -198,7 +207,14 @@ const MiniExpressionGlyph: React.FC<{ expression: EyeExpression; active: boolean
   expression,
   active,
 }) => {
-  const stroke = active ? '#22D3EE' : '#64748B';
+  const stroke =
+    expression === 'CURIOUS'
+      ? active
+        ? '#F59E0B'
+        : '#B45309'
+      : active
+        ? '#22D3EE'
+        : '#64748B';
   return (
     <svg width="24" height="14" viewBox="0 0 24 14" aria-hidden="true">
       {expression === 'SLEEPY' && (

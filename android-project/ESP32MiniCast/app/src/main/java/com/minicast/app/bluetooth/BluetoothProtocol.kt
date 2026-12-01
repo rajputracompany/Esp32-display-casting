@@ -43,18 +43,37 @@ object BluetoothProtocol {
     const val OLED_HEIGHT = 64
     const val FRAME_BYTES = (OLED_WIDTH * OLED_HEIGHT) / 8 // 1024 bytes
     const val CHUNK_SIZE_BYTES = 64 // 16 chunks = 1024 bytes
+    const val MAX_TEXT_CHARS = 120
+
+    private fun sanitizeOledMessage(text: String): String {
+        val replaced = text
+            .replace("\r\n", " ")
+            .replace("\r", " ")
+            .replace("\n", " ")
+            .replace("|", " ")
+            .replace('\u2018', '\'')
+            .replace('\u2019', '\'')
+            .replace('\u201C', '"')
+            .replace('\u201D', '"')
+        val ascii = buildString(replaced.length) {
+            for (ch in replaced) {
+                if (ch.code in 0x20..0x7E) append(ch)
+            }
+        }.trim()
+        return if (ascii.length > MAX_TEXT_CHARS) ascii.substring(0, MAX_TEXT_CHARS) else ascii
+    }
 
     fun cmdPing(): String = "PING"
     fun cmdStatus(): String = "STATUS"
     fun cmdClear(): String = "CLEAR"
 
     fun cmdText(text: String, align: TextAlignment = TextAlignment.CENTER): String {
-        val clean = text.replace("|", " ").replace("\n", " ").trim()
+        val clean = sanitizeOledMessage(text)
         return "TEXT|${align.wireName}|$clean"
     }
 
     fun cmdScroll(text: String, speed: Int = 3): String {
-        val clean = text.replace("|", " ").replace("\n", " ").trim()
+        val clean = sanitizeOledMessage(text)
         return "SCROLL|${speed.coerceIn(1, 10)}|$clean"
     }
 

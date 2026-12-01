@@ -2,9 +2,11 @@ package com.minicast.app.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,20 +19,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minicast.app.bluetooth.DeviceStatus
 import com.minicast.app.bluetooth.EyeExpression
+import com.minicast.app.eye.ExpressionManager
 import com.minicast.app.settings.MiniCastSettings
-import com.minicast.app.ui.theme.ElectricCyan
 import com.minicast.app.ui.theme.GraphiteBorder
 import com.minicast.app.ui.theme.TextMuted
 import com.minicast.app.ui.theme.TextPrimary
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
     settings: MiniCastSettings,
     deviceStatus: DeviceStatus,
-    onUpdateSettings: ((MiniCastSettings) -> MiniCastSettings) -> Unit
+    onUpdateLocal: ((MiniCastSettings) -> MiniCastSettings) -> Unit,
+    onUpdateAndSync: ((MiniCastSettings) -> MiniCastSettings) -> Unit,
+    onSyncAll: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -52,7 +58,7 @@ fun SettingsScreen(
             }
             Switch(
                 checked = settings.isAdvancedMode,
-                onCheckedChange = { enabled -> onUpdateSettings { it.copy(isAdvancedMode = enabled) } }
+                onCheckedChange = { enabled -> onUpdateLocal { it.copy(isAdvancedMode = enabled) } }
             )
         }
 
@@ -69,7 +75,7 @@ fun SettingsScreen(
             }
             Switch(
                 checked = settings.wakeAnimationEnabled,
-                onCheckedChange = { enabled -> onUpdateSettings { it.copy(wakeAnimationEnabled = enabled) } }
+                onCheckedChange = { enabled -> onUpdateAndSync { it.copy(wakeAnimationEnabled = enabled) } }
             )
         }
 
@@ -77,17 +83,41 @@ fun SettingsScreen(
             Text("Auto-Sleep Timeout: ${settings.sleepTimeoutSec}s", color = TextPrimary)
             Slider(
                 value = settings.sleepTimeoutSec.toFloat(),
-                onValueChange = { v -> onUpdateSettings { it.copy(sleepTimeoutSec = v.toInt()) } },
+                onValueChange = { v -> onUpdateLocal { it.copy(sleepTimeoutSec = v.roundToInt().coerceIn(10, 180)) } },
+                onValueChangeFinished = onSyncAll,
                 valueRange = 10f..180f
+            )
+        }
+
+        Column {
+            Text("Animation Speed: ${settings.animationSpeed}/10", color = TextPrimary)
+            Slider(
+                value = settings.animationSpeed.toFloat(),
+                onValueChange = { v -> onUpdateLocal { it.copy(animationSpeed = v.roundToInt().coerceIn(1, 10)) } },
+                onValueChangeFinished = onSyncAll,
+                valueRange = 1f..10f,
+                steps = 8
             )
         }
 
         if (settings.isAdvancedMode) {
             Column {
+                Text("Scrolling Text Speed: ${settings.scrollSpeed}/10", color = TextPrimary)
+                Slider(
+                    value = settings.scrollSpeed.toFloat(),
+                    onValueChange = { v -> onUpdateLocal { it.copy(scrollSpeed = v.roundToInt().coerceIn(1, 10)) } },
+                    onValueChangeFinished = onSyncAll,
+                    valueRange = 1f..10f,
+                    steps = 8
+                )
+            }
+
+            Column {
                 Text("Custom Display Return Timeout: ${settings.customDisplayTimeoutSec}s", color = TextPrimary)
                 Slider(
                     value = settings.customDisplayTimeoutSec.toFloat(),
-                    onValueChange = { v -> onUpdateSettings { it.copy(customDisplayTimeoutSec = v.toInt()) } },
+                    onValueChange = { v -> onUpdateLocal { it.copy(customDisplayTimeoutSec = v.roundToInt().coerceIn(5, 120)) } },
+                    onValueChangeFinished = onSyncAll,
                     valueRange = 5f..120f
                 )
             }
@@ -96,22 +126,30 @@ fun SettingsScreen(
                 Text("OLED Brightness / Contrast (0x81): ${settings.displayContrast}/255", color = TextPrimary)
                 Slider(
                     value = settings.displayContrast.toFloat(),
-                    onValueChange = { v -> onUpdateSettings { it.copy(displayContrast = v.toInt()) } },
+                    onValueChange = { v -> onUpdateLocal { it.copy(displayContrast = v.roundToInt().coerceIn(10, 255)) } },
+                    onValueChangeFinished = onSyncAll,
                     valueRange = 10f..255f
                 )
             }
 
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Default Eye Expression", color = TextPrimary)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(EyeExpression.NEUTRAL, EyeExpression.HAPPY, EyeExpression.CURIOUS).forEach { expr ->
+                        val accent = ExpressionManager.colorFor(expr)
                         OutlinedButton(
-                            onClick = { onUpdateSettings { it.copy(defaultExpression = expr) } },
-                            modifier = Modifier.weight(1f)
+                            onClick = { onUpdateAndSync { it.copy(defaultExpression = expr) } },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 46.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp)
                         ) {
                             Text(
                                 expr.label,
-                                color = if (settings.defaultExpression == expr) ElectricCyan else TextPrimary
+                                color = if (settings.defaultExpression == expr) accent else TextPrimary,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

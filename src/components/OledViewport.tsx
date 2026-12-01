@@ -177,6 +177,8 @@ export const OledViewport: React.FC<OledViewportProps> = ({
           st.current.upperSlant = lerp(st.current.upperSlant, target.upperSlant);
           st.current.pupilRadius = lerp(st.current.pupilRadius, target.pupilRadius);
           st.current.bounceY = lerp(st.current.bounceY, target.bounceY);
+          st.current.rightEyeScale = lerp(st.current.rightEyeScale ?? 1, target.rightEyeScale);
+          st.current.irisRing = target.irisRing;
 
           const hasManualGaze = manualGazeX !== null && now < manualGazeUntil;
           const gxTarget = hasManualGaze ? manualGazeX : st.targetGazeX + target.pupilX * 0.4;

@@ -43,6 +43,9 @@ class MainActivity : ComponentActivity() {
         expressionManager = ExpressionManager()
         displayController = DisplayController(btService, BitmapTransfer(btService))
         settingsManager = SettingsManager(applicationContext, btService)
+        btService.onConnectedSync = {
+            settingsManager.syncAllToDevice()
+        }
 
         requestBluetoothPermissions()
 

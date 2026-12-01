@@ -30,11 +30,16 @@ class BluetoothService(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val writeMutex = Mutex()
+    private val connectionMutex = Mutex()
 
-    private var socket: BluetoothSocket? = null
-    private var outputStream: OutputStream? = null
+    @Volatile private var socket: BluetoothSocket? = null
+    @Volatile private var outputStream: OutputStream? = null
+    private var connectJob: Job? = null
     private var readerJob: Job? = null
-    private var pendingAck: CompletableDeferred<String>? = null
+    @Volatile private var pendingAck: CompletableDeferred<String>? = null
+    @Volatile private var userRequestedDisconnect = false
+    @Volatile var lastDevice: MiniCastDevice? = null
+        private set
 
     private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -42,38 +47,72 @@ class BluetoothService(
     private val _deviceStatus = MutableStateFlow(DeviceStatus())
     val deviceStatus: StateFlow<DeviceStatus> = _deviceStatus.asStateFlow()
 
-    private val _incomingLines = MutableSharedFlow<String>(extraBufferCapacity = 32)
+    private val _incomingLines = MutableSharedFlow<String>(extraBufferCapacity = 64)
     val incomingLines: SharedFlow<String> = _incomingLines.asSharedFlow()
+
+    var onConnectedSync: (suspend () -> Unit)? = null
+
+    fun isConnected(): Boolean = _connectionState.value is ConnectionState.Connected && outputStream != null
 
     @SuppressLint("MissingPermission")
     fun connect(device: MiniCastDevice) {
-        scope.launch {
-            disconnectInternal()
-            _connectionState.value = ConnectionState.Connecting(device.name)
-            try {
-                val remote = btManager.getRemoteDevice(device.address)
-                    ?: throw IOException("Device ${device.address} not found")
-                val rfcomm = remote.createRfcommSocketToServiceRecord(BluetoothProtocol.SPP_UUID)
-                rfcomm.connect()
-                socket = rfcomm
-                outputStream = rfcomm.outputStream
-                _connectionState.value = ConnectionState.Connected(device)
-                startReaderLoop(rfcomm)
-                delay(150)
-                sendCommand(BluetoothProtocol.cmdStatus())
-            } catch (e: Exception) {
+        lastDevice = device
+        userRequestedDisconnect = false
+        connectJob?.cancel()
+        connectJob = scope.launch {
+            connectionMutex.withLock {
                 disconnectInternal()
-                _connectionState.value = ConnectionState.Error(
-                    e.message ?: "Could not open SPP connection to ${device.name}"
-                )
+                _connectionState.value = ConnectionState.Connecting(device.name)
+                try {
+                    if (!btManager.isBluetoothEnabled()) {
+                        throw IOException("Bluetooth is turned off")
+                    }
+                    btManager.cancelDiscovery()
+                    val remote = btManager.getRemoteDevice(device.address)
+                        ?: throw IOException("Device ${device.address} not found")
+
+                    val rfcomm = try {
+                        val secure = remote.createRfcommSocketToServiceRecord(BluetoothProtocol.SPP_UUID)
+                        secure.connect()
+                        secure
+                    } catch (_: IOException) {
+                        // Fallback to insecure RFCOMM socket for ESP32/HC-05 modules without strict bonding
+                        val insecure = remote.createInsecureRfcommSocketToServiceRecord(BluetoothProtocol.SPP_UUID)
+                        insecure.connect()
+                        insecure
+                    }
+
+                    socket = rfcomm
+                    outputStream = rfcomm.outputStream
+                    _connectionState.value = ConnectionState.Connected(device)
+                    startReaderLoop(rfcomm)
+
+                    // Allow RFCOMM stream to settle, then query status and sync app config
+                    delay(180)
+                    sendCommand(BluetoothProtocol.cmdStatus())
+                    onConnectedSync?.invoke()
+                } catch (e: Exception) {
+                    disconnectInternal()
+                    _connectionState.value = ConnectionState.Error(
+                        e.message ?: "Could not open SPP connection to ${device.name}"
+                    )
+                }
             }
         }
     }
 
+    fun reconnect() {
+        lastDevice?.let { connect(it) }
+    }
+
     fun disconnect() {
+        userRequestedDisconnect = true
+        connectJob?.cancel()
         scope.launch {
-            disconnectInternal()
-            _connectionState.value = ConnectionState.Disconnected
+            connectionMutex.withLock {
+                disconnectInternal()
+                _connectionState.value = ConnectionState.Disconnected
+            }
         }
     }
 
@@ -81,24 +120,30 @@ class BluetoothService(
         readerJob?.cancel()
         readerJob = scope.launch {
             try {
-                val reader = BufferedReader(InputStreamReader(rfcomm.inputStream))
+                val reader = BufferedReader(InputStreamReader(rfcomm.inputStream, Charsets.UTF_8))
                 while (isActive) {
                     val line = reader.readLine() ?: break
-                    _incomingLines.tryEmit(line)
-                    BluetoothProtocol.parseStatus(line)?.let { _deviceStatus.value = it }
+                    val trimmed = line.trim()
+                    if (trimmed.isEmpty()) continue
+                    _incomingLines.tryEmit(trimmed)
+                    BluetoothProtocol.parseStatus(trimmed)?.let { _deviceStatus.value = it }
                     pendingAck?.let { deferred ->
-                        if (line.startsWith("OK|") || line.startsWith("ACK|") ||
-                            line.startsWith("NAK|") || line.startsWith("ERR|")
+                        if (trimmed.startsWith("OK|") || trimmed.startsWith("ACK|") ||
+                            trimmed.startsWith("NAK|") || trimmed.startsWith("ERR|")
                         ) {
-                            deferred.complete(line)
+                            deferred.complete(trimmed)
                         }
                     }
                 }
             } catch (_: IOException) {
-                // Socket closed or out of range
+                // Socket closed or link dropped
             } finally {
-                if (_connectionState.value is ConnectionState.Connected) {
-                    _connectionState.value = ConnectionState.Error("Bluetooth link lost")
+                // Only update error state if this socket is still the active socket and user didn't disconnect
+                if (socket === rfcomm && !userRequestedDisconnect &&
+                    _connectionState.value is ConnectionState.Connected
+                ) {
+                    disconnectInternal()
+                    _connectionState.value = ConnectionState.Error("Bluetooth link lost — tap Reconnect")
                 }
             }
         }
@@ -110,15 +155,17 @@ class BluetoothService(
             try {
                 out.write((command + "\n").toByteArray(Charsets.UTF_8))
                 out.flush()
+                delay(12) // Prevent back-to-back SPP packet coalescing glitches
                 true
             } catch (e: IOException) {
+                disconnectInternal()
                 _connectionState.value = ConnectionState.Error("Transmission failed: ${e.message}")
                 false
             }
         }
     }
 
-    suspend fun sendAndAwaitAck(command: String, timeoutMs: Long = 1800L): String? =
+    suspend fun sendAndAwaitAck(command: String, timeoutMs: Long = 2000L): String? =
         withContext(Dispatchers.IO) {
             writeMutex.withLock {
                 val out = outputStream ?: return@withContext null
@@ -128,7 +175,9 @@ class BluetoothService(
                     out.write((command + "\n").toByteArray(Charsets.UTF_8))
                     out.flush()
                     withTimeoutOrNull(timeoutMs) { waiter.await() }
-                } catch (_: IOException) {
+                } catch (e: IOException) {
+                    disconnectInternal()
+                    _connectionState.value = ConnectionState.Error("Transmission failed: ${e.message}")
                     null
                 } finally {
                     pendingAck = null
@@ -139,13 +188,19 @@ class BluetoothService(
     private fun disconnectInternal() {
         readerJob?.cancel()
         readerJob = null
+        pendingAck?.cancel()
+        pendingAck = null
+        val curOut = outputStream
+        val curSock = socket
+        outputStream = null
+        socket = null
         try {
-            outputStream?.close()
-            socket?.close()
+            curOut?.close()
         } catch (_: IOException) {
-        } finally {
-            outputStream = null
-            socket = null
+        }
+        try {
+            curSock?.close()
+        } catch (_: IOException) {
         }
     }
 }

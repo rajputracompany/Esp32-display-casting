@@ -15,6 +15,8 @@ export interface EyeParams {
   pupilY: number;
   pupilRadius: number;
   bounceY: number;
+  rightEyeScale: number;
+  irisRing: boolean;
 }
 
 export const EXPRESSION_META: Array<{
@@ -35,22 +37,22 @@ export const EXPRESSION_META: Array<{
 export function presetForExpression(expr: EyeExpression): EyeParams {
   switch (expr) {
     case 'HAPPY':
-      return { width: 76, height: 42, cornerRadius: 18, topLid: 0.06, bottomLid: 0.44, upperSlant: 0, pupilX: 0, pupilY: -0.1, pupilRadius: 8.5, bounceY: -2 };
+      return { width: 40, height: 38, cornerRadius: 13, topLid: 0.04, bottomLid: 0.44, upperSlant: 0, pupilX: 0, pupilY: -0.1, pupilRadius: 6, bounceY: -2, rightEyeScale: 1, irisRing: false };
     case 'EXCITED':
-      return { width: 82, height: 50, cornerRadius: 22, topLid: 0, bottomLid: 0.28, upperSlant: 0, pupilX: 0, pupilY: -0.15, pupilRadius: 11.5, bounceY: -3 };
+      return { width: 44, height: 44, cornerRadius: 15, topLid: 0, bottomLid: 0.24, upperSlant: 0, pupilX: 0, pupilY: -0.12, pupilRadius: 8, bounceY: -2.5, rightEyeScale: 1, irisRing: false };
     case 'CURIOUS':
-      return { width: 70, height: 44, cornerRadius: 16, topLid: 0.04, bottomLid: 0.02, upperSlant: 0.22, pupilX: 0.35, pupilY: -0.2, pupilRadius: 9.5, bounceY: -1 };
+      return { width: 36, height: 38, cornerRadius: 12, topLid: 0.08, bottomLid: 0.02, upperSlant: 0.16, pupilX: 0.45, pupilY: -0.22, pupilRadius: 6.5, bounceY: -1, rightEyeScale: 1.16, irisRing: true };
     case 'SLEEPY':
-      return { width: 72, height: 34, cornerRadius: 14, topLid: 0.56, bottomLid: 0.12, upperSlant: 0.1, pupilX: 0, pupilY: 0.25, pupilRadius: 7.5, bounceY: 3 };
+      return { width: 40, height: 32, cornerRadius: 11, topLid: 0.56, bottomLid: 0.12, upperSlant: 0.1, pupilX: 0, pupilY: 0.25, pupilRadius: 5.5, bounceY: 2.5, rightEyeScale: 1, irisRing: false };
     case 'SURPRISED':
-      return { width: 86, height: 54, cornerRadius: 25, topLid: 0, bottomLid: 0, upperSlant: 0, pupilX: 0, pupilY: 0, pupilRadius: 6, bounceY: -2 };
+      return { width: 46, height: 48, cornerRadius: 18, topLid: 0, bottomLid: 0, upperSlant: 0, pupilX: 0, pupilY: 0, pupilRadius: 4.5, bounceY: -1.5, rightEyeScale: 1, irisRing: false };
     case 'SAD':
-      return { width: 68, height: 38, cornerRadius: 16, topLid: 0.22, bottomLid: 0.08, upperSlant: 0.62, pupilX: -0.15, pupilY: 0.3, pupilRadius: 9, bounceY: 3 };
+      return { width: 38, height: 36, cornerRadius: 12, topLid: 0.2, bottomLid: 0.08, upperSlant: 0.65, pupilX: -0.15, pupilY: 0.3, pupilRadius: 6.5, bounceY: 2.5, rightEyeScale: 1, irisRing: false };
     case 'ANGRY':
-      return { width: 74, height: 38, cornerRadius: 12, topLid: 0.24, bottomLid: 0.06, upperSlant: -0.72, pupilX: 0, pupilY: 0.05, pupilRadius: 7.5, bounceY: 1 };
+      return { width: 40, height: 36, cornerRadius: 10, topLid: 0.22, bottomLid: 0.06, upperSlant: -0.75, pupilX: 0, pupilY: 0.05, pupilRadius: 5.5, bounceY: 1, rightEyeScale: 1, irisRing: false };
     case 'NEUTRAL':
     default:
-      return { width: 70, height: 42, cornerRadius: 16, topLid: 0.04, bottomLid: 0.02, upperSlant: 0, pupilX: 0, pupilY: 0, pupilRadius: 9.5, bounceY: 0 };
+      return { width: 38, height: 38, cornerRadius: 12, topLid: 0.04, bottomLid: 0.02, upperSlant: 0, pupilX: 0, pupilY: 0, pupilRadius: 7, bounceY: 0, rightEyeScale: 1, irisRing: false };
   }
 }
 
@@ -176,87 +178,111 @@ export function drawMonochromeEyeFrame(
   if (displayOff) return;
 
   const alpha = Math.max(0.18, contrast / 255);
-  const phosphor = `rgba(34, 211, 238, ${alpha.toFixed(2)})`;
-  const highlight = `rgba(224, 247, 250, ${Math.min(1, alpha + 0.1).toFixed(2)})`;
+  // Distinct color for Curious (#F59E0B Amber) vs Neutral & others (#22D3EE Cyan)
+  const phosphor =
+    targetExpr === 'CURIOUS'
+      ? `rgba(245, 158, 11, ${alpha.toFixed(2)})`
+      : `rgba(34, 211, 238, ${alpha.toFixed(2)})`;
+  const highlight =
+    targetExpr === 'CURIOUS'
+      ? `rgba(254, 243, 199, ${Math.min(1, alpha + 0.1).toFixed(2)})`
+      : `rgba(224, 247, 250, ${Math.min(1, alpha + 0.1).toFixed(2)})`;
 
-  const breathe = Math.sin(nowMs * 0.0022) * 1.0;
-  const cx = Math.round(64 + gazeX * 7);
-  const cy = Math.round(32 + current.bounceY + breathe + gazeY * 3.5);
-  const w = Math.round(current.width);
-  const h = Math.round(current.height);
-  const r = Math.max(2, Math.min(Math.floor(Math.min(w, h) / 2), Math.round(current.cornerRadius)));
-  const x0 = Math.round(cx - w / 2);
-  const y0 = Math.round(cy - h / 2);
-
-  // Sclera rounded rect
-  ctx.fillStyle = phosphor;
-  ctx.beginPath();
-  ctx.roundRect(x0, y0, w, h, r);
-  ctx.fill();
-
-  // Pupil + specular dot
-  const px = Math.round(cx + gazeX * w * 0.18);
-  const py = Math.round(cy + gazeY * h * 0.16);
-  const pr = Math.round(current.pupilRadius);
-  if (pr >= 3) {
-    ctx.fillStyle = '#04060A';
-    ctx.beginPath();
-    ctx.arc(px, py, pr, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = highlight;
-    ctx.beginPath();
-    ctx.arc(px - Math.floor(pr / 3), py - Math.floor(pr / 3), Math.max(1, Math.floor(pr / 3)), 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Eyelids
+  const breathe = Math.sin(nowMs * 0.0022) * 1.1;
+  const gazeShiftX = Math.round(gazeX * 5);
+  const baseY = Math.round(32 + current.bounceY + breathe + gazeY * 3.5);
   const effTop = Math.min(1, Math.max(0, current.topLid + blinkAmount * (1 - current.topLid)));
   const effBot = Math.min(1, Math.max(0, current.bottomLid + blinkAmount * 0.15));
-  const topCut = Math.round(h * effTop);
-  const botCut = Math.round(h * effBot);
 
-  ctx.fillStyle = '#04060A';
-  if (topCut > 0) {
-    ctx.fillRect(x0 - 2, y0 - 4, w + 4, topCut + 4);
-  }
-  if (botCut > 0) {
-    ctx.fillRect(x0 - 2, y0 + h - botCut, w + 4, botCut + 4);
-  }
+  const eyes: Array<{ cx: number; scale: number; isRight: boolean }> = [
+    { cx: 36 + gazeShiftX, scale: 1.0, isRight: false },
+    { cx: 92 + gazeShiftX, scale: Math.max(0.85, Math.min(1.25, current.rightEyeScale ?? 1.0)), isRight: true },
+  ];
 
-  // Brow slant
-  if (Math.abs(current.upperSlant) > 0.05) {
-    const slantDrop = Math.round(current.upperSlant * 13);
-    const topLineY = y0 + topCut;
-    ctx.fillStyle = '#04060A';
-    ctx.beginPath();
-    if (slantDrop < 0) {
-      const dip = -slantDrop;
-      ctx.moveTo(x0, topLineY - 2);
-      ctx.lineTo(cx, topLineY + dip);
-      ctx.lineTo(x0 + w, topLineY - 2);
-    } else {
-      ctx.moveTo(x0, topLineY - 2);
-      ctx.lineTo(x0, topLineY + slantDrop);
-      ctx.lineTo(cx, topLineY - 2);
-      ctx.moveTo(x0 + w, topLineY - 2);
-      ctx.lineTo(x0 + w, topLineY + slantDrop);
-      ctx.lineTo(cx, topLineY - 2);
-    }
-    ctx.closePath();
-    ctx.fill();
-  }
+  for (const eye of eyes) {
+    const w = Math.round(current.width * eye.scale);
+    const h = Math.round(current.height * eye.scale);
+    const r = Math.max(2, Math.min(Math.floor(Math.min(w, h) / 2), Math.round(current.cornerRadius * eye.scale)));
+    const x0 = Math.round(eye.cx - w / 2);
+    const y0 = Math.round(baseY - h / 2);
 
-  if (targetExpr === 'HAPPY' && blinkAmount < 0.2 && effTop < 0.3) {
-    ctx.fillStyle = '#04060A';
-    ctx.beginPath();
-    ctx.arc(cx, y0 + h + 6, Math.max(4, Math.floor(w / 2) - 4), 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  if (effTop + effBot >= 0.94) {
     ctx.fillStyle = phosphor;
-    ctx.fillRect(x0 + 8, cy, w - 16, 2);
+    ctx.beginPath();
+    ctx.roundRect(x0, y0, w, h, r);
+    ctx.fill();
+
+    const px = Math.round(eye.cx + gazeX * w * 0.2);
+    const py = Math.round(baseY + gazeY * h * 0.16);
+    const pr = Math.round(current.pupilRadius);
+
+    if (current.irisRing && pr >= 3) {
+      ctx.strokeStyle = '#04060A';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(px, py, pr + 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (pr >= 2) {
+      ctx.fillStyle = '#04060A';
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = highlight;
+      ctx.beginPath();
+      ctx.arc(px - Math.floor(pr / 3), py - Math.floor(pr / 3), Math.max(1, Math.floor(pr / 3)), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const topCut = Math.round(h * effTop);
+    const botCut = Math.round(h * effBot);
+
+    ctx.fillStyle = '#04060A';
+    if (topCut > 0) ctx.fillRect(x0 - 2, y0 - 4, w + 4, topCut + 4);
+    if (botCut > 0) ctx.fillRect(x0 - 2, y0 + h - botCut, w + 4, botCut + 4);
+
+    if (Math.abs(current.upperSlant) > 0.05) {
+      const slantDrop = Math.round(current.upperSlant * 10);
+      const topLineY = y0 + topCut;
+      ctx.fillStyle = '#04060A';
+      ctx.beginPath();
+      if (slantDrop < 0) {
+        const dip = -slantDrop;
+        if (eye.isRight) {
+          ctx.moveTo(x0 - 1, topLineY - 2);
+          ctx.lineTo(x0 - 1, topLineY + dip);
+          ctx.lineTo(x0 + w + 1, topLineY - 2);
+        } else {
+          ctx.moveTo(x0 - 1, topLineY - 2);
+          ctx.lineTo(x0 + w + 1, topLineY + dip);
+          ctx.lineTo(x0 + w + 1, topLineY - 2);
+        }
+      } else if (!eye.isRight || targetExpr !== 'CURIOUS') {
+        if (!eye.isRight) {
+          ctx.moveTo(x0 - 1, topLineY - 2);
+          ctx.lineTo(x0 - 1, topLineY + slantDrop);
+          ctx.lineTo(x0 + w + 1, topLineY - 2);
+        } else {
+          ctx.moveTo(x0 - 1, topLineY - 2);
+          ctx.lineTo(x0 + w + 1, topLineY + slantDrop);
+          ctx.lineTo(x0 + w + 1, topLineY - 2);
+        }
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    if (targetExpr === 'HAPPY' && blinkAmount < 0.2 && effTop < 0.35) {
+      ctx.fillStyle = '#04060A';
+      ctx.beginPath();
+      ctx.arc(eye.cx, y0 + h + 4, Math.max(4, Math.floor(w / 2) - 2), 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    if (effTop + effBot >= 0.94) {
+      ctx.fillStyle = phosphor;
+      ctx.fillRect(x0 + 4, baseY, w - 8, 2);
+    }
   }
 }
 

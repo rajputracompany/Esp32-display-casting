@@ -8,29 +8,33 @@ void EyeRenderer::begin(Adafruit_SSD1306* display) {
   _current = _target;
   _current.topLid = 1.0f; // Start closed for boot wake-up
   _lastFrameMs = millis();
-  _nextBlinkMs = millis() + 2200;
-  _nextSaccadeMs = millis() + 1400;
+  _nextBlinkMs = millis() + 2000;
+  _nextSaccadeMs = millis() + 1200;
+  setSpeed(_speed1to10);
 }
 
 EyeParams EyeRenderer::presetFor(EyeExpression expr) {
+  // Parametric twin-eye presets (per-eye dimensions on 128x64 OLED)
   switch (expr) {
     case EyeExpression::HAPPY:
-      return { 76, 42, 18, 0.06f, 0.44f, 0.0f,  0.0f, -0.1f, 8.5f, -2.0f };
+      return { 40, 38, 13, 0.04f, 0.44f, 0.00f,  0.00f, -0.10f, 6.0f, -2.0f, 1.00f, false };
     case EyeExpression::EXCITED:
-      return { 82, 50, 22, 0.00f, 0.28f, 0.0f,  0.0f, -0.15f, 11.5f, -3.0f };
+      return { 44, 44, 15, 0.00f, 0.24f, 0.00f,  0.00f, -0.12f, 8.0f, -2.5f, 1.00f, false };
     case EyeExpression::CURIOUS:
-      return { 70, 44, 16, 0.04f, 0.02f, 0.22f, 0.35f, -0.2f, 9.5f, -1.0f };
+      // Distinct from NEUTRAL: right eye opens wider, tilted attentive brow, side-upward glance & iris ring
+      return { 36, 38, 12, 0.08f, 0.02f, 0.16f,  0.45f, -0.22f, 6.5f, -1.0f, 1.16f, true };
     case EyeExpression::SLEEPY:
-      return { 72, 34, 14, 0.56f, 0.12f, 0.10f, 0.0f, 0.25f, 7.5f, 3.0f };
+      return { 40, 32, 11, 0.56f, 0.12f, 0.10f,  0.00f,  0.25f, 5.5f,  2.5f, 1.00f, false };
     case EyeExpression::SURPRISED:
-      return { 86, 54, 25, 0.00f, 0.00f, 0.0f,  0.0f, 0.0f,  6.0f, -2.0f };
+      return { 46, 48, 18, 0.00f, 0.00f, 0.00f,  0.00f,  0.00f, 4.5f, -1.5f, 1.00f, false };
     case EyeExpression::SAD:
-      return { 68, 38, 16, 0.22f, 0.08f, 0.62f, -0.15f, 0.30f, 9.0f, 3.0f };
+      return { 38, 36, 12, 0.20f, 0.08f, 0.65f, -0.15f,  0.30f, 6.5f,  2.5f, 1.00f, false };
     case EyeExpression::ANGRY:
-      return { 74, 38, 12, 0.24f, 0.06f, -0.72f, 0.0f, 0.05f, 7.5f, 1.0f };
+      return { 40, 36, 10, 0.22f, 0.06f,-0.75f,  0.00f,  0.05f, 5.5f,  1.0f, 1.00f, false };
     case EyeExpression::NEUTRAL:
     default:
-      return { 70, 42, 16, 0.04f, 0.02f, 0.0f,  0.0f, 0.0f,  9.5f, 0.0f };
+      // Classic calm symmetric robotic eyes
+      return { 38, 38, 12, 0.04f, 0.02f, 0.00f,  0.00f,  0.00f, 7.0f,  0.0f, 1.00f, false };
   }
 }
 
@@ -39,6 +43,8 @@ void EyeRenderer::setExpression(EyeExpression expr) {
   _target = presetFor(expr);
   _inSleepAnim = false;
   _sleepAnimDone = false;
+  _inWakeAnim = false;
+  _wakeAnimDone = false;
 }
 
 const char* EyeRenderer::expressionName() const {
@@ -71,8 +77,22 @@ bool EyeRenderer::parseExpression(const String& name, EyeExpression& out) {
 }
 
 void EyeRenderer::setSpeed(uint8_t speed1to10) {
-  uint8_t clamped = constrain(speed1to10, 1, 10);
-  _lerpRate = 0.06f + (clamped * 0.022f);
+  _speed1to10 = static_cast<uint8_t>(constrain(static_cast<int>(speed1to10), 1, 10));
+  // Smooth interpolation rate per 16.7ms step: speed 1 = slow (0.045), speed 10 = snappy (0.36)
+  _lerpRate = 0.01f + (_speed1to10 * 0.035f);
+  // Blink, wake, and sleep durations scale inversely with speed setting
+  _blinkDurationMs = static_cast<uint32_t>(constrain(340 - static_cast<int>(_speed1to10) * 22, 110, 340));
+  _wakeDurationMs = static_cast<uint32_t>(constrain(1700 - static_cast<int>(_speed1to10) * 90, 750, 1650));
+  _sleepDurationMs = static_cast<uint32_t>(constrain(1600 - static_cast<int>(_speed1to10) * 80, 750, 1550));
+}
+
+void EyeRenderer::setIdleEnabled(bool enabled) {
+  _idleEnabled = enabled;
+  if (enabled) {
+    uint32_t now = millis();
+    _nextBlinkMs = now + 900;
+    _nextSaccadeMs = now + 600;
+  }
 }
 
 void EyeRenderer::setLook(float gazeX, float gazeY, uint32_t holdMs) {
@@ -81,11 +101,20 @@ void EyeRenderer::setLook(float gazeX, float gazeY, uint32_t holdMs) {
   _manualGazeUntilMs = millis() + holdMs;
 }
 
+void EyeRenderer::cancelSleepAndWakeFlags() {
+  _inWakeAnim = false;
+  _wakeAnimDone = false;
+  _inSleepAnim = false;
+  _sleepAnimDone = false;
+}
+
 void EyeRenderer::triggerBlink() {
-  if (!_blinking && !_inSleepAnim) {
-    _blinking = true;
-    _blinkStartMs = millis();
-  }
+  _inSleepAnim = false;
+  _sleepAnimDone = false;
+  _inWakeAnim = false;
+  // Reset blink timer cleanly so repeated taps always trigger a visible blink
+  _blinking = true;
+  _blinkStartMs = millis();
 }
 
 void EyeRenderer::triggerWakeSequence() {
@@ -93,59 +122,68 @@ void EyeRenderer::triggerWakeSequence() {
   _wakeAnimDone = false;
   _inSleepAnim = false;
   _sleepAnimDone = false;
+  _blinking = false;
   _wakeStartMs = millis();
   _current.topLid = 1.0f;
-  setExpression(EyeExpression::HAPPY);
+  _current.bottomLid = 0.25f;
+  _targetExpr = EyeExpression::HAPPY;
+  _target = presetFor(EyeExpression::HAPPY);
 }
 
 void EyeRenderer::triggerSleepSequence() {
   _inSleepAnim = true;
   _sleepAnimDone = false;
   _inWakeAnim = false;
+  _wakeAnimDone = false;
+  _blinking = false;
   _sleepStartMs = millis();
-  setExpression(EyeExpression::SLEEPY);
+  _targetExpr = EyeExpression::SLEEPY;
+  _target = presetFor(EyeExpression::SLEEPY);
 }
 
 void EyeRenderer::update(uint32_t nowMs) {
-  float dtScale = constrain((nowMs - _lastFrameMs) / 16.67f, 0.2f, 3.0f);
+  float dtScale = constrain((nowMs - _lastFrameMs) / 16.67f, 0.25f, 2.5f);
   _lastFrameMs = nowMs;
-  float alpha = constrain(_lerpRate * dtScale, 0.04f, 0.65f);
+  float alpha = constrain(_lerpRate * dtScale, 0.03f, 0.68f);
 
-  // Wake sequence: gradually open eyelids, show happy expression, settle
+  // Wake sequence: open lids cheerfully, then signal completion
   if (_inWakeAnim) {
     uint32_t elapsed = nowMs - _wakeStartMs;
-    if (elapsed > 1400) {
+    if (elapsed >= _wakeDurationMs) {
       _inWakeAnim = false;
       _wakeAnimDone = true;
     }
   }
 
-  // Sleep sequence: gradually droop and seal eye over 1.2s
+  // Sleep sequence: smoothly droop and seal eyelids
   if (_inSleepAnim) {
     uint32_t elapsed = nowMs - _sleepStartMs;
-    float p = constrain(elapsed / 1200.0f, 0.0f, 1.0f);
-    _target.topLid = 0.55f + 0.45f * p;
-    _target.bottomLid = 0.15f + 0.25f * p;
+    float p = constrain(static_cast<float>(elapsed) / static_cast<float>(_sleepDurationMs), 0.0f, 1.0f);
+    _target.topLid = 0.50f + 0.50f * p;
+    _target.bottomLid = 0.14f + 0.26f * p;
     if (p >= 1.0f) {
+      _inSleepAnim = false;
       _sleepAnimDone = true;
     }
   }
 
-  // Natural non-repetitive idle saccades & blinks
-  if (_idleEnabled && !_inSleepAnim) {
+  // Natural non-repetitive idle saccades & blinks (scaled by speed)
+  if (_idleEnabled && !_inSleepAnim && !_sleepAnimDone) {
     if (nowMs >= _nextBlinkMs && !_blinking) {
-      triggerBlink();
+      _blinking = true;
+      _blinkStartMs = nowMs;
+      uint32_t minGap = static_cast<uint32_t>(constrain(3200 - _speed1to10 * 180, 1200, 3200));
+      uint32_t maxGap = minGap + 3000;
       if (_doubleBlinkRemaining == 0 && random(0, 100) < 22) {
         _doubleBlinkRemaining = 1;
-        _nextBlinkMs = nowMs + 280;
+        _nextBlinkMs = nowMs + _blinkDurationMs + 110;
       } else {
         _doubleBlinkRemaining = 0;
-        _nextBlinkMs = nowMs + random(2200, 6200);
+        _nextBlinkMs = nowMs + random(minGap, maxGap);
       }
     }
 
     if (nowMs >= _nextSaccadeMs && nowMs >= _manualGazeUntilMs) {
-      // Controlled random saccade: bias near center with occasional wide glances
       float r = random(0, 100) / 100.0f;
       if (r < 0.35f) {
         _targetGazeX = 0.0f;
@@ -154,72 +192,55 @@ void EyeRenderer::update(uint32_t nowMs) {
         _targetGazeX = random(-85, 86) / 100.0f;
         _targetGazeY = random(-45, 46) / 100.0f;
       }
-      _nextSaccadeMs = nowMs + random(900, 3200);
+      uint32_t minSac = static_cast<uint32_t>(constrain(1800 - _speed1to10 * 110, 600, 1800));
+      _nextSaccadeMs = nowMs + random(minSac, minSac + 1800);
     }
   }
 
-  // Interpolate parameters smoothly
-  _current.width        = lerpf(_current.width, _target.width, alpha);
-  _current.height       = lerpf(_current.height, _target.height, alpha);
-  _current.cornerRadius = lerpf(_current.cornerRadius, _target.cornerRadius, alpha);
-  _current.topLid       = lerpf(_current.topLid, _target.topLid, alpha);
-  _current.bottomLid    = lerpf(_current.bottomLid, _target.bottomLid, alpha);
-  _current.upperSlant   = lerpf(_current.upperSlant, _target.upperSlant, alpha);
-  _current.pupilRadius  = lerpf(_current.pupilRadius, _target.pupilRadius, alpha);
-  _current.bounceY      = lerpf(_current.bounceY, _target.bounceY, alpha);
+  // Smoothly interpolate all geometric parameters
+  _current.width         = lerpf(_current.width, _target.width, alpha);
+  _current.height        = lerpf(_current.height, _target.height, alpha);
+  _current.cornerRadius  = lerpf(_current.cornerRadius, _target.cornerRadius, alpha);
+  _current.topLid        = lerpf(_current.topLid, _target.topLid, alpha);
+  _current.bottomLid     = lerpf(_current.bottomLid, _target.bottomLid, alpha);
+  _current.upperSlant    = lerpf(_current.upperSlant, _target.upperSlant, alpha);
+  _current.pupilRadius   = lerpf(_current.pupilRadius, _target.pupilRadius, alpha);
+  _current.bounceY       = lerpf(_current.bounceY, _target.bounceY, alpha);
+  _current.rightEyeScale = lerpf(_current.rightEyeScale, _target.rightEyeScale, alpha);
+  _current.irisRing      = _target.irisRing;
 
-  float gxTarget = (nowMs < _manualGazeUntilMs) ? _targetGazeX : (_targetGazeX + _target.pupilX * 0.4f);
-  float gyTarget = (nowMs < _manualGazeUntilMs) ? _targetGazeY : (_targetGazeY + _target.pupilY * 0.4f);
-  _gazeX = lerpf(_gazeX, constrain(gxTarget, -1.0f, 1.0f), alpha * 1.4f);
-  _gazeY = lerpf(_gazeY, constrain(gyTarget, -1.0f, 1.0f), alpha * 1.4f);
+  float gxTarget = (nowMs < _manualGazeUntilMs) ? _targetGazeX : (_targetGazeX + _target.pupilX * 0.45f);
+  float gyTarget = (nowMs < _manualGazeUntilMs) ? _targetGazeY : (_targetGazeY + _target.pupilY * 0.45f);
+  float gazeAlpha = constrain(alpha * 1.4f, 0.04f, 0.78f);
+  _gazeX = lerpf(_gazeX, constrain(gxTarget, -1.0f, 1.0f), gazeAlpha);
+  _gazeY = lerpf(_gazeY, constrain(gyTarget, -1.0f, 1.0f), gazeAlpha);
 
-  render();
+  render(nowMs);
 }
 
-void EyeRenderer::render() {
-  if (!_display) return;
-  _display->clearDisplay();
-
-  // Compute active blink closure
-  float blinkAmount = 0.0f;
-  if (_blinking) {
-    uint32_t elapsed = millis() - _blinkStartMs;
-    if (elapsed >= _blinkDurationMs) {
-      _blinking = false;
-    } else {
-      float half = _blinkDurationMs * 0.5f;
-      blinkAmount = (elapsed < half)
-        ? (elapsed / half)
-        : (1.0f - (elapsed - half) / half);
-    }
-  }
-
-  // Subtle organic breathing micro-motion
-  float breathe = sinf(millis() * 0.0022f) * 1.0f;
-
-  int16_t cx = 64 + static_cast<int16_t>(_gazeX * 7.0f);
-  int16_t cy = 32 + static_cast<int16_t>(_current.bounceY + breathe + _gazeY * 3.5f);
-  int16_t w = static_cast<int16_t>(_current.width);
-  int16_t h = static_cast<int16_t>(_current.height);
-  int16_t r = constrain(static_cast<int16_t>(_current.cornerRadius), 2, min(w, h) / 2);
-
+void EyeRenderer::drawSingleEye(int16_t cx, int16_t cy, int16_t w, int16_t h, int16_t r,
+                                bool isRightEye, float blinkAmount) {
   int16_t x0 = cx - w / 2;
   int16_t y0 = cy - h / 2;
 
-  // 1. Draw glowing white sclera rounded eye
+  // 1. Sclera rounded rectangle
   _display->fillRoundRect(x0, y0, w, h, r, SSD1306_WHITE);
 
-  // 2. Draw dark pupil + crisp specular highlight dot
-  int16_t px = cx + static_cast<int16_t>(_gazeX * (w * 0.18f));
+  // 2. Pupil + optional Curious iris ring + specular highlight
+  int16_t px = cx + static_cast<int16_t>(_gazeX * (w * 0.20f));
   int16_t py = cy + static_cast<int16_t>(_gazeY * (h * 0.16f));
   int16_t pr = static_cast<int16_t>(_current.pupilRadius);
-  if (pr >= 3) {
+
+  if (_current.irisRing && pr >= 3) {
+    // Distinct curious outer iris ring around pupil
+    _display->drawCircle(px, py, pr + 3, SSD1306_BLACK);
+  }
+  if (pr >= 2) {
     _display->fillCircle(px, py, pr, SSD1306_BLACK);
-    // Specular reflection highlight inside upper-left of pupil
-    _display->fillCircle(px - pr / 3, py - pr / 3, max(1, pr / 3), SSD1306_WHITE);
+    _display->fillCircle(px - pr / 3, py - pr / 3, max<int16_t>(1, pr / 3), SSD1306_WHITE);
   }
 
-  // 3. Apply top and bottom eyelids (combining expression lids + blink)
+  // 3. Top and bottom eyelids (combining expression lids + blink)
   float effTop = constrain(_current.topLid + blinkAmount * (1.0f - _current.topLid), 0.0f, 1.0f);
   float effBot = constrain(_current.bottomLid + blinkAmount * 0.15f, 0.0f, 1.0f);
 
@@ -233,31 +254,80 @@ void EyeRenderer::render() {
     _display->fillRect(x0 - 2, y0 + h - botCut, w + 4, botCut + 4, SSD1306_BLACK);
   }
 
-  // 4. Apply angled brow slant (angry inward or sad outward)
+  // 4. Symmetric twin-eye angled brow slant (Angry inward toward nose, Sad outward)
   if (fabsf(_current.upperSlant) > 0.05f) {
-    int16_t slantDrop = static_cast<int16_t>(_current.upperSlant * 13.0f);
+    int16_t slantDrop = static_cast<int16_t>(_current.upperSlant * 10.0f);
     int16_t topLineY = y0 + topCut;
     if (slantDrop < 0) {
-      // Angry: outer edges stay high, inner/center dips
+      // Angry: inner corner (facing center of face) dips lower than outer corner
       int16_t dip = -slantDrop;
-      _display->fillTriangle(x0, topLineY - 2, cx, topLineY + dip, x0 + w, topLineY - 2, SSD1306_BLACK);
+      if (isRightEye) {
+        _display->fillTriangle(x0 - 1, topLineY - 2, x0 - 1, topLineY + dip, x0 + w + 1, topLineY - 2, SSD1306_BLACK);
+      } else {
+        _display->fillTriangle(x0 - 1, topLineY - 2, x0 + w + 1, topLineY + dip, x0 + w + 1, topLineY - 2, SSD1306_BLACK);
+      }
     } else {
-      // Sad: outer edges droop downward
-      _display->fillTriangle(x0, topLineY - 2, x0, topLineY + slantDrop, cx, topLineY - 2, SSD1306_BLACK);
-      _display->fillTriangle(x0 + w, topLineY - 2, x0 + w, topLineY + slantDrop, cx, topLineY - 2, SSD1306_BLACK);
+      // Sad / Curious: outer corner droops downward (or subtle curious tilt on left eye)
+      if (!isRightEye) {
+        _display->fillTriangle(x0 - 1, topLineY - 2, x0 - 1, topLineY + slantDrop, x0 + w + 1, topLineY - 2, SSD1306_BLACK);
+      } else if (_targetExpr != EyeExpression::CURIOUS) {
+        _display->fillTriangle(x0 - 1, topLineY - 2, x0 + w + 1, topLineY + slantDrop, x0 + w + 1, topLineY - 2, SSD1306_BLACK);
+      }
     }
   }
 
-  // 5. Happy curved cheek arch accent when squinting happily
-  if (_targetExpr == EyeExpression::HAPPY && !_blinking && effTop < 0.3f) {
-    _display->fillCircle(cx, y0 + h + 6, w / 2 - 4, SSD1306_BLACK);
+  // 5. Happy curved cheek arch accent
+  if (_targetExpr == EyeExpression::HAPPY && !_blinking && effTop < 0.35f) {
+    _display->fillCircle(cx, y0 + h + 4, max<int16_t>(4, w / 2 - 2), SSD1306_BLACK);
   }
 
-  // 6. When nearly closed, draw a crisp sleeping/blinking horizontal lash line
+  // 6. Crisp horizontal lash line when nearly closed
   if (effTop + effBot >= 0.94f) {
-    _display->drawFastHLine(x0 + 8, cy, w - 16, SSD1306_WHITE);
-    _display->drawFastHLine(x0 + 10, cy + 1, w - 20, SSD1306_WHITE);
+    _display->drawFastHLine(x0 + 4, cy, w - 8, SSD1306_WHITE);
+    _display->drawFastHLine(x0 + 6, cy + 1, w - 12, SSD1306_WHITE);
   }
+}
+
+void EyeRenderer::render(uint32_t nowMs) {
+  if (!_display) return;
+  _display->clearDisplay();
+
+  // Active blink closure
+  float blinkAmount = 0.0f;
+  if (_blinking) {
+    uint32_t elapsed = nowMs - _blinkStartMs;
+    if (elapsed >= _blinkDurationMs) {
+      _blinking = false;
+    } else {
+      float half = _blinkDurationMs * 0.5f;
+      blinkAmount = (elapsed < half)
+        ? (elapsed / half)
+        : (1.0f - (elapsed - half) / half);
+    }
+  }
+
+  // Breathing micro-motion scaled subtly with speed
+  float breatheFreq = 0.0014f + (_speed1to10 * 0.00022f);
+  float breathe = sinf(nowMs * breatheFreq) * 1.1f;
+
+  // Dual eye horizontal centers on 128px wide OLED
+  int16_t gazeShiftX = static_cast<int16_t>(_gazeX * 5.0f);
+  int16_t baseY = 32 + static_cast<int16_t>(_current.bounceY + breathe + _gazeY * 3.5f);
+
+  int16_t wL = static_cast<int16_t>(_current.width);
+  int16_t hL = static_cast<int16_t>(_current.height);
+  int16_t rL = static_cast<int16_t>(constrain(static_cast<int>(_current.cornerRadius), 2, static_cast<int>(min<int16_t>(wL, hL) / 2)));
+
+  float rScale = constrain(_current.rightEyeScale, 0.85f, 1.25f);
+  int16_t wR = static_cast<int16_t>(_current.width * rScale);
+  int16_t hR = static_cast<int16_t>(_current.height * rScale);
+  int16_t rR = static_cast<int16_t>(constrain(static_cast<int>(_current.cornerRadius * rScale), 2, static_cast<int>(min<int16_t>(wR, hR) / 2)));
+
+  int16_t cxL = 36 + gazeShiftX;
+  int16_t cxR = 92 + gazeShiftX;
+
+  drawSingleEye(cxL, baseY, wL, hL, rL, false, blinkAmount);
+  drawSingleEye(cxR, baseY, wR, hR, rR, true, blinkAmount);
 
   _display->display();
 }

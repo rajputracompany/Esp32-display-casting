@@ -22,6 +22,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.minicast.app.bluetooth.BluetoothManager
 import com.minicast.app.bluetooth.BluetoothService
+import com.minicast.app.bluetooth.ConnectionState
 import com.minicast.app.bluetooth.EyeExpression
 import com.minicast.app.display.DisplayController
 import com.minicast.app.eye.ExpressionManager
@@ -59,6 +60,9 @@ fun MiniCastNav(
     val pairedDevices by btManager.pairedDevices.collectAsState()
     val selectedExpression by eyeController.selectedExpression.collectAsState()
     val gazeDirection by eyeController.gazeDirection.collectAsState()
+    val isSleeping by eyeController.isSleeping.collectAsState()
+    val blinkTrigger by eyeController.blinkTrigger.collectAsState()
+    val wakeTrigger by eyeController.wakeTrigger.collectAsState()
     val settings by settingsManager.settings.collectAsState()
     val transferState by displayController.bitmapTransfer.transferState.collectAsState()
 
@@ -85,7 +89,7 @@ fun MiniCastNav(
                             }
                         },
                         icon = { Icon(icon, contentDescription = route.label) },
-                        label = { Text(route.label) }
+                        label = { Text(route.label, maxLines = 1, softWrap = false) }
                     )
                 }
             }
@@ -102,11 +106,17 @@ fun MiniCastNav(
                     deviceStatus = deviceStatus,
                     pairedDevices = pairedDevices,
                     selectedExpression = selectedExpression,
+                    isSleeping = isSleeping,
+                    blinkTrigger = blinkTrigger,
+                    wakeTrigger = wakeTrigger,
+                    animationSpeed = settings.animationSpeed,
+                    canReconnect = btService.lastDevice != null,
                     onRefreshDevices = {
                         onRequestBluetoothPermissions()
                         btManager.refreshPairedDevices()
                     },
                     onConnect = { btService.connect(it) },
+                    onReconnect = { btService.reconnect() },
                     onDisconnect = { btService.disconnect() },
                     onQuickBlink = { scope.launch { eyeController.triggerBlink() } },
                     onQuickHappy = { scope.launch { eyeController.selectExpression(EyeExpression.HAPPY) } },
@@ -119,6 +129,9 @@ fun MiniCastNav(
                     expressions = expressionManager.allExpressions,
                     selectedExpression = selectedExpression,
                     gazeDirection = gazeDirection,
+                    isSleeping = isSleeping,
+                    blinkTrigger = blinkTrigger,
+                    wakeTrigger = wakeTrigger,
                     isAdvancedMode = settings.isAdvancedMode,
                     animationSpeed = settings.animationSpeed,
                     sleepTimeoutSec = settings.sleepTimeoutSec,
@@ -130,29 +143,35 @@ fun MiniCastNav(
                     onSleep = { scope.launch { eyeController.activateSleep() } },
                     onWake = { scope.launch { eyeController.wakeUp() } },
                     onIdle = { scope.launch { eyeController.enableIdle() } },
-                    onSpeedChange = { speed ->
+                    onSpeedPreview = { speed -> settingsManager.updateLocal { it.copy(animationSpeed = speed) } },
+                    onSpeedCommit = {
                         scope.launch {
-                            settingsManager.updateAndSync { it.copy(animationSpeed = speed) }
-                            eyeController.setAnimationSpeed(speed)
+                            eyeController.setAnimationSpeed(settingsManager.settings.value.animationSpeed)
                         }
                     },
-                    onSleepTimeoutChange = { sec ->
+                    onSleepTimeoutPreview = { sec -> settingsManager.updateLocal { it.copy(sleepTimeoutSec = sec) } },
+                    onSleepTimeoutCommit = {
                         scope.launch {
-                            settingsManager.updateAndSync { it.copy(sleepTimeoutSec = sec) }
-                            eyeController.setSleepTimeoutSeconds(sec)
+                            eyeController.setSleepTimeoutSeconds(settingsManager.settings.value.sleepTimeoutSec)
                         }
                     }
                 )
             }
             composable(Route.Studio.path) {
                 DisplayStudioScreen(
+                    isConnected = connectionState is ConnectionState.Connected,
                     isAdvancedMode = settings.isAdvancedMode,
+                    scrollSpeed = settings.scrollSpeed,
                     transferState = transferState,
                     onSendStaticText = { txt, align ->
                         scope.launch { displayController.sendStaticText(txt, align) }
                     },
                     onSendScrollText = { txt ->
                         scope.launch { displayController.sendScrollingText(txt, settings.scrollSpeed) }
+                    },
+                    onScrollSpeedPreview = { spd -> settingsManager.updateLocal { it.copy(scrollSpeed = spd) } },
+                    onScrollSpeedCommit = {
+                        scope.launch { settingsManager.syncAllToDevice() }
                     },
                     onClearScreen = { scope.launch { displayController.clearScreen() } },
                     onSendBitmap = { bytes ->
@@ -170,8 +189,12 @@ fun MiniCastNav(
                 SettingsScreen(
                     settings = settings,
                     deviceStatus = deviceStatus,
-                    onUpdateSettings = { transform ->
+                    onUpdateLocal = { transform -> settingsManager.updateLocal(transform) },
+                    onUpdateAndSync = { transform ->
                         scope.launch { settingsManager.updateAndSync(transform) }
+                    },
+                    onSyncAll = {
+                        scope.launch { settingsManager.syncAllToDevice() }
                     }
                 )
             }

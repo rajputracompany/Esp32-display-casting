@@ -3,10 +3,10 @@
 #include <Adafruit_SSD1306.h>
 
 /**
- * ESP32 MiniCast — Parametric Robotic Eye Animation Engine (128x64 Monochrome SSD1306)
+ * ESP32 MiniCast / ライダ — Dual Robotic Eye Animation Engine (128x64 SSD1306)
  *
- * Uses a unified parametric EyeParams model rather than per-expression drawing routines.
- * Every expression is a compact target pose interpolated smoothly in real time.
+ * Renders coordinated left & right robotic eyes with independent expressions,
+ * blink/wake/sleep sequences, and responsive speed scaling.
  */
 
 enum class EyeExpression : uint8_t {
@@ -21,16 +21,18 @@ enum class EyeExpression : uint8_t {
 };
 
 struct EyeParams {
-  float width;        // Outer eye width in px (0..112)
-  float height;       // Outer eye height in px (0..58)
-  float cornerRadius; // Rounded rect radius
+  float width;        // Per-eye width in px (30..50)
+  float height;       // Per-eye height in px (28..52)
+  float cornerRadius; // Rounded rect corner radius
   float topLid;       // 0.0 (open) .. 1.0 (closed from top)
-  float bottomLid;    // 0.0 (open) .. 1.0 (closed from bottom, e.g., happy squint)
+  float bottomLid;    // 0.0 (open) .. 1.0 (closed from bottom)
   float upperSlant;   // -1.0 (angry inward) .. +1.0 (sad outward)
   float pupilX;       // Normalized gaze X (-1.0 left .. +1.0 right)
   float pupilY;       // Normalized gaze Y (-1.0 up .. +1.0 down)
   float pupilRadius;  // Inner dark pupil radius in px
   float bounceY;      // Vertical expression offset in px
+  float rightEyeScale;// Scale multiplier for right eye (1.0 symmetric, >1.0 curious quirk)
+  bool irisRing;      // Extra concentric iris highlight ring (distinguishes CURIOUS on monochrome OLED)
 };
 
 class EyeRenderer {
@@ -43,15 +45,18 @@ public:
   static bool parseExpression(const String& name, EyeExpression& out);
 
   void setSpeed(uint8_t speed1to10);
-  void setIdleEnabled(bool enabled) { _idleEnabled = enabled; }
+  uint8_t getSpeed() const { return _speed1to10; }
+  void setIdleEnabled(bool enabled);
+  bool isIdleEnabled() const { return _idleEnabled; }
   void setLook(float gazeX, float gazeY, uint32_t holdMs = 3500);
   void triggerBlink();
   void triggerWakeSequence();
   void triggerSleepSequence();
+  void cancelSleepAndWakeFlags();
 
-  // Advances interpolation, blinking, and natural saccades, then draws to OLED
+  // Advances interpolation, blinking, and natural saccades, then draws both eyes to OLED
   void update(uint32_t nowMs);
-  void render();
+  void render(uint32_t nowMs);
 
   bool isSleepCloseComplete() const { return _sleepAnimDone; }
   bool isWakeOpenComplete() const { return _wakeAnimDone; }
@@ -82,15 +87,20 @@ private:
   bool _inWakeAnim = false;
   bool _wakeAnimDone = false;
   uint32_t _wakeStartMs = 0;
+  uint32_t _wakeDurationMs = 1100;
 
   bool _inSleepAnim = false;
   bool _sleepAnimDone = false;
   uint32_t _sleepStartMs = 0;
+  uint32_t _sleepDurationMs = 1000;
 
   bool _idleEnabled = true;
+  uint8_t _speed1to10 = 6;
   float _lerpRate = 0.16f;
   uint32_t _lastFrameMs = 0;
 
+  void drawSingleEye(int16_t cx, int16_t cy, int16_t w, int16_t h, int16_t r,
+                     bool isRightEye, float blinkAmount);
   static EyeParams presetFor(EyeExpression expr);
   static float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 };

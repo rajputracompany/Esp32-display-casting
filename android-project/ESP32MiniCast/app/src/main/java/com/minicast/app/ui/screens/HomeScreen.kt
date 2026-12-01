@@ -4,11 +4,13 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.minicast.app.bluetooth.ConnectionState
 import com.minicast.app.bluetooth.DeviceStatus
@@ -37,6 +40,7 @@ import com.minicast.app.ui.components.OledEyePreview
 import com.minicast.app.ui.theme.ElectricCyan
 import com.minicast.app.ui.theme.GraphiteBorder
 import com.minicast.app.ui.theme.GraphiteSurface
+import com.minicast.app.ui.theme.StatusCrimson
 import com.minicast.app.ui.theme.StatusGreen
 import com.minicast.app.ui.theme.TextMuted
 import com.minicast.app.ui.theme.TextPrimary
@@ -47,8 +51,14 @@ fun HomeScreen(
     deviceStatus: DeviceStatus,
     pairedDevices: List<MiniCastDevice>,
     selectedExpression: EyeExpression,
+    isSleeping: Boolean,
+    blinkTrigger: Int,
+    wakeTrigger: Int,
+    animationSpeed: Int,
+    canReconnect: Boolean,
     onRefreshDevices: () -> Unit,
     onConnect: (MiniCastDevice) -> Unit,
+    onReconnect: () -> Unit,
     onDisconnect: () -> Unit,
     onQuickBlink: () -> Unit,
     onQuickHappy: () -> Unit,
@@ -86,7 +96,10 @@ fun HomeScreen(
         item {
             OledEyePreview(
                 expression = selectedExpression,
-                isSleeping = deviceStatus.state == "LOW_POWER_SLEEP"
+                isSleeping = isSleeping,
+                blinkTrigger = blinkTrigger,
+                wakeTrigger = wakeTrigger,
+                animationSpeed = animationSpeed
             )
         }
 
@@ -108,23 +121,73 @@ fun HomeScreen(
                         is ConnectionState.Error -> "Error · ${connectionState.message}"
                         ConnectionState.Disconnected -> "Not Connected"
                     }
+                    val statusColor = when (connectionState) {
+                        is ConnectionState.Connected -> StatusGreen
+                        is ConnectionState.Error -> StatusCrimson
+                        else -> TextPrimary
+                    }
                     Text(
                         statusLabel,
-                        color = if (connectionState is ConnectionState.Connected) StatusGreen else TextPrimary,
+                        color = statusColor,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "Mode: ${deviceStatus.mode} · Battery: ${deviceStatus.batteryPercent}% · State: ${deviceStatus.state}",
+                        "Mode: ${deviceStatus.mode} · Expr: ${deviceStatus.expression.label} · State: ${deviceStatus.state}",
                         color = TextMuted
                     )
                     Spacer(Modifier.height(4.dp))
-                    if (connectionState is ConnectionState.Connected) {
-                        OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
-                            Text("Disconnect")
+                    when (connectionState) {
+                        is ConnectionState.Connected -> {
+                            OutlinedButton(
+                                onClick = onDisconnect,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 46.dp)
+                            ) {
+                                Text("Disconnect", maxLines = 1, softWrap = false)
+                            }
                         }
-                    } else {
-                        Button(onClick = onRefreshDevices, modifier = Modifier.fillMaxWidth()) {
-                            Text("Scan Paired Bluetooth Devices")
+                        is ConnectionState.Error -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (canReconnect) {
+                                    Button(
+                                        onClick = onReconnect,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 46.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                                    ) {
+                                        Text("Reconnect", maxLines = 1, softWrap = false)
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onRefreshDevices,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 46.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        "Scan Devices",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            Button(
+                                onClick = onRefreshDevices,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 46.dp)
+                            ) {
+                                Text("Scan Paired Bluetooth Devices", maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }
@@ -153,7 +216,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(device.name, color = TextPrimary, fontWeight = FontWeight.Medium)
                             Text(device.address, color = TextMuted)
                         }
@@ -167,13 +230,37 @@ fun HomeScreen(
             Text("Quick Actions", color = TextMuted, fontWeight = FontWeight.Medium)
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onQuickBlink, modifier = Modifier.weight(1f)) { Text("Blink") }
-                OutlinedButton(onClick = onQuickHappy, modifier = Modifier.weight(1f)) { Text("Happy") }
+                OutlinedButton(
+                    onClick = onQuickBlink,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 46.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                ) { Text("Blink", maxLines = 1, softWrap = false) }
+                OutlinedButton(
+                    onClick = onQuickHappy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 46.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                ) { Text("Happy", maxLines = 1, softWrap = false) }
             }
             Spacer(Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onQuickWake, modifier = Modifier.weight(1f)) { Text("Wake Up") }
-                OutlinedButton(onClick = onQuickSleep, modifier = Modifier.weight(1f)) { Text("Sleep") }
+                OutlinedButton(
+                    onClick = onQuickWake,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 46.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                ) { Text("Wake Up", maxLines = 1, softWrap = false) }
+                OutlinedButton(
+                    onClick = onQuickSleep,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 46.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp)
+                ) { Text("Sleep", maxLines = 1, softWrap = false) }
             }
         }
     }

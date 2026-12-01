@@ -33,8 +33,22 @@ class BluetoothManager(context: Context) {
     fun isBluetoothEnabled(): Boolean = adapter?.isEnabled == true
 
     @SuppressLint("MissingPermission")
+    fun cancelDiscovery() {
+        try {
+            if (adapter?.isDiscovering == true) {
+                adapter.cancelDiscovery()
+            }
+        } catch (_: SecurityException) {
+        }
+    }
+
+    @SuppressLint("MissingPermission")
     fun refreshPairedDevices(): List<MiniCastDevice> {
-        val bonded = adapter?.bondedDevices ?: emptySet()
+        val bonded = try {
+            adapter?.bondedDevices ?: emptySet()
+        } catch (_: SecurityException) {
+            emptySet()
+        }
         val list = bonded.map { dev ->
             val label = dev.name ?: "Unnamed Device"
             MiniCastDevice(

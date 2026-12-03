@@ -1,8 +1,12 @@
 package com.minicast.app.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -24,203 +28,177 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import com.minicast.app.bluetooth.EyeExpression
-import com.minicast.app.eye.ExpressionManager
-import com.minicast.app.ui.theme.GraphiteBorder
+import com.minicast.app.bluetooth.FaceMood
+import com.minicast.app.ui.theme.LocalNothingPalette
+import com.minicast.app.ui.theme.NothingRed
+import com.minicast.app.ui.theme.NothingTokens
 
+/**
+ * Monochrome OLED Robot Face Preview (pure black canvas + crisp white line eyes & animated talk mouth).
+ */
 @Composable
 fun OledEyePreview(
-    expression: EyeExpression,
+    face: FaceMood,
     gazeX: Float = 0f,
     isSleeping: Boolean = false,
+    isTalking: Boolean = false,
     blinkTrigger: Int = 0,
-    wakeTrigger: Int = 0,
     animationSpeed: Int = 6,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalNothingPalette.current
     val speedFactor = (11 - animationSpeed.coerceIn(1, 10)) / 5f
-    val animDuration = (220 * speedFactor).toInt().coerceIn(90, 420)
+    val animDuration = (170 * speedFactor).toInt().coerceIn(140, 240)
 
     val topLidTarget = when {
         isSleeping -> 0.94f
-        expression == EyeExpression.SLEEPY -> 0.56f
-        expression == EyeExpression.SAD -> 0.20f
-        expression == EyeExpression.ANGRY -> 0.22f
-        expression == EyeExpression.CURIOUS -> 0.08f
-        else -> 0.04f
+        face == FaceMood.SLEEPY -> 0.62f
+        face == FaceMood.SAD || face == FaceMood.ANGRY -> 0.22f
+        else -> 0.0f
     }
     val bottomLidTarget = when {
-        isSleeping -> 0.14f
-        expression == EyeExpression.HAPPY -> 0.44f
-        expression == EyeExpression.EXCITED -> 0.24f
-        else -> 0.02f
-    }
-    val heightScaleTarget = when (expression) {
-        EyeExpression.SURPRISED -> 1.18f
-        EyeExpression.EXCITED -> 1.08f
-        EyeExpression.SLEEPY -> 0.80f
-        else -> 1.0f
-    }
-    val rightEyeScaleTarget = if (expression == EyeExpression.CURIOUS && !isSleeping) 1.16f else 1.0f
-    val defaultGazeOffset = when (expression) {
-        EyeExpression.CURIOUS -> 0.35f
-        EyeExpression.SAD -> -0.15f
-        else -> 0f
+        isSleeping -> 0.10f
+        face == FaceMood.HAPPY -> 0.44f
+        else -> 0.0f
     }
 
     val topLid by animateFloatAsState(topLidTarget, tween(animDuration), label = "topLid")
     val bottomLid by animateFloatAsState(bottomLidTarget, tween(animDuration), label = "bottomLid")
-    val heightScale by animateFloatAsState(heightScaleTarget, tween(animDuration), label = "heightScale")
-    val rightScale by animateFloatAsState(rightEyeScaleTarget, tween(animDuration), label = "rightScale")
-    val animGaze by animateFloatAsState((gazeX + defaultGazeOffset).coerceIn(-1f, 1f), tween(animDuration), label = "gaze")
-    val eyeColor by animateColorAsState(ExpressionManager.colorFor(expression), tween(240), label = "eyeColor")
+    val animGaze by animateFloatAsState(gazeX.coerceIn(-1f, 1f), tween(animDuration), label = "gaze")
 
     val blinkAnim = remember { Animatable(0f) }
     LaunchedEffect(blinkTrigger) {
         if (blinkTrigger > 0) {
-            val half = (animDuration / 2).coerceIn(55, 160)
             blinkAnim.snapTo(0f)
-            blinkAnim.animateTo(1f, tween(half))
-            blinkAnim.animateTo(0f, tween(half))
+            blinkAnim.animateTo(1f, tween(85))
+            blinkAnim.animateTo(0f, tween(95))
         }
     }
 
-    val wakeCloseAnim = remember { Animatable(0f) }
-    LaunchedEffect(wakeTrigger) {
-        if (wakeTrigger > 0) {
-            wakeCloseAnim.snapTo(1f)
-            wakeCloseAnim.animateTo(0f, tween((animDuration * 2).coerceIn(220, 700)))
-        }
-    }
+    val talkTransition = rememberInfiniteTransition(label = "talkMouth")
+    val talkPulse by talkTransition.animateFloat(
+        initialValue = 0.15f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 170, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "talkPulse"
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(2f) // Exact 128:64 OLED ratio
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF04060A))
-            .border(1.dp, GraphiteBorder, RoundedCornerShape(16.dp))
-            .padding(12.dp)
+            .aspectRatio(2.2f)
+            .clip(RoundedCornerShape(NothingTokens.CardRadius))
+            .background(Color.Black)
+            .border(NothingTokens.BorderWidth, palette.border, RoundedCornerShape(NothingTokens.CardRadius))
+            .padding(14.dp)
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val gazeShiftX = animGaze * size.width * 0.045f
-            val cy = size.height / 2f
-            val baseEyeW = size.width * 0.30f
-            val baseEyeH = size.height * 0.62f * heightScale
-            val centers = listOf(
-                Pair(size.width * 0.28f + gazeShiftX, 1.0f),
-                Pair(size.width * 0.72f + gazeShiftX, rightScale)
-            )
+            val lineWhite = Color.White
+            val stroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+            val cy = size.height * 0.42f
+            val eyeW = size.width * 0.22f
+            val eyeH = size.height * 0.52f * (if (face == FaceMood.SURPRISED) 1.16f else 1.0f)
+            val gazeShiftX = animGaze * size.width * 0.055f
 
-            val effTop = (topLid + blinkAnim.value * (1f - topLid) + wakeCloseAnim.value * (1f - topLid))
-                .coerceIn(0f, 1f)
+            val effTop = (topLid + blinkAnim.value * (1f - topLid)).coerceIn(0f, 1f)
             val effBot = (bottomLid + blinkAnim.value * 0.15f).coerceIn(0f, 1f)
 
-            centers.forEachIndexed { index, (cx, scale) ->
-                val isRightEye = index == 1
-                val eyeW = baseEyeW * scale
-                val eyeH = baseEyeH * scale
+            listOf(size.width * 0.30f + gazeShiftX, size.width * 0.70f + gazeShiftX).forEachIndexed { idx, cx ->
+                val isRight = idx == 1
                 val x0 = cx - eyeW / 2f
                 val y0 = cy - eyeH / 2f
-                val radius = eyeH * 0.34f
 
-                drawRoundRect(
-                    color = eyeColor,
-                    topLeft = Offset(x0, y0),
-                    size = Size(eyeW, eyeH),
-                    cornerRadius = CornerRadius(radius, radius)
-                )
-
-                // Pupil + optional Curious iris ring
-                val pupilRadius = when (expression) {
-                    EyeExpression.SURPRISED -> eyeH * 0.13f
-                    EyeExpression.EXCITED -> eyeH * 0.24f
-                    else -> eyeH * 0.20f
-                }
-                val px = cx + animGaze * eyeW * 0.18f
-                val py = cy + if (expression == EyeExpression.CURIOUS) -eyeH * 0.08f else 0f
-
-                if (expression == EyeExpression.CURIOUS) {
-                    drawCircle(
-                        color = Color(0xFF04060A),
-                        radius = pupilRadius * 1.45f,
-                        center = Offset(px, py),
-                        style = Stroke(width = 3f)
-                    )
-                }
-
-                drawCircle(
-                    color = Color(0xFF04060A),
-                    radius = pupilRadius,
-                    center = Offset(px, py)
-                )
-                drawCircle(
-                    color = Color(0xFFF8FAFC),
-                    radius = pupilRadius * 0.32f,
-                    center = Offset(px - pupilRadius * 0.3f, py - pupilRadius * 0.3f)
-                )
-
-                // Eyelids
-                if (effTop > 0f) {
-                    drawRect(
-                        color = Color(0xFF04060A),
-                        topLeft = Offset(x0 - 4f, y0 - 4f),
-                        size = Size(eyeW + 8f, eyeH * effTop + 4f)
-                    )
-                }
-                if (effBot > 0f) {
-                    val bh = eyeH * effBot
-                    drawRect(
-                        color = Color(0xFF04060A),
-                        topLeft = Offset(x0 - 4f, y0 + eyeH - bh),
-                        size = Size(eyeW + 8f, bh + 4f)
-                    )
-                }
-
-                // Twin-eye brow slants
-                val topLineY = y0 + eyeH * effTop
-                if (expression == EyeExpression.ANGRY) {
-                    val path = Path().apply {
-                        if (isRightEye) {
-                            moveTo(x0 - 2f, topLineY - 2f)
-                            lineTo(x0 - 2f, topLineY + eyeH * 0.26f)
-                            lineTo(x0 + eyeW + 2f, topLineY - 2f)
-                        } else {
-                            moveTo(x0 - 2f, topLineY - 2f)
-                            lineTo(x0 + eyeW + 2f, topLineY + eyeH * 0.26f)
-                            lineTo(x0 + eyeW + 2f, topLineY - 2f)
-                        }
-                        close()
-                    }
-                    drawPath(path, Color(0xFF04060A))
-                } else if (expression == EyeExpression.SAD || (expression == EyeExpression.CURIOUS && !isRightEye)) {
-                    val drop = if (expression == EyeExpression.CURIOUS) eyeH * 0.14f else eyeH * 0.25f
-                    val path = Path().apply {
-                        if (!isRightEye) {
-                            moveTo(x0 - 2f, topLineY - 2f)
-                            lineTo(x0 - 2f, topLineY + drop)
-                            lineTo(x0 + eyeW + 2f, topLineY - 2f)
-                        } else {
-                            moveTo(x0 - 2f, topLineY - 2f)
-                            lineTo(x0 + eyeW + 2f, topLineY + drop)
-                            lineTo(x0 + eyeW + 2f, topLineY - 2f)
-                        }
-                        close()
-                    }
-                    drawPath(path, Color(0xFF04060A))
-                }
-
-                if (effTop + effBot >= 0.92f) {
+                if (effTop + effBot >= 0.90f) {
                     drawLine(
-                        color = eyeColor,
-                        start = Offset(x0 + 8f, cy),
-                        end = Offset(x0 + eyeW - 8f, cy),
-                        strokeWidth = 5f
+                        color = lineWhite,
+                        start = Offset(x0, cy),
+                        end = Offset(x0 + eyeW, cy),
+                        strokeWidth = 3.dp.toPx(),
+                        cap = StrokeCap.Round
                     )
+                } else if (face == FaceMood.LOVE && !isSleeping) {
+                    val s = eyeH * 0.44f
+                    val heart = Path().apply {
+                        moveTo(cx, cy + s * 0.85f)
+                        cubicTo(cx - s * 1.45f, cy + s * 0.1f, cx - s * 1.15f, cy - s * 1.0f, cx, cy - s * 0.35f)
+                        cubicTo(cx + s * 1.15f, cy - s * 1.0f, cx + s * 1.45f, cy + s * 0.1f, cx, cy + s * 0.85f)
+                    }
+                    drawPath(heart, lineWhite, style = stroke)
+                } else {
+                    drawRoundRect(
+                        color = lineWhite,
+                        topLeft = Offset(x0, y0),
+                        size = Size(eyeW, eyeH),
+                        cornerRadius = CornerRadius(eyeH * 0.42f, eyeH * 0.42f),
+                        style = stroke
+                    )
+                    val px = cx + animGaze * eyeW * 0.24f
+                    val pRadius = if (face == FaceMood.SURPRISED) eyeH * 0.11f else eyeH * 0.18f
+                    drawCircle(color = lineWhite, radius = pRadius, center = Offset(px, cy))
+
+                    if (effTop > 0.01f) {
+                        drawRect(
+                            color = Color.Black,
+                            topLeft = Offset(x0 - 4f, y0 - 4f),
+                            size = Size(eyeW + 8f, eyeH * effTop + 4f)
+                        )
+                    }
+                    if (effBot > 0.01f) {
+                        val bh = eyeH * effBot
+                        drawRect(
+                            color = Color.Black,
+                            topLeft = Offset(x0 - 4f, y0 + eyeH - bh),
+                            size = Size(eyeW + 8f, bh + 4f)
+                        )
+                    }
+
+                    val browY = y0 + eyeH * effTop
+                    if (face == FaceMood.ANGRY) {
+                        val startY = if (isRight) browY + eyeH * 0.24f else browY - eyeH * 0.08f
+                        val endY = if (isRight) browY - eyeH * 0.08f else browY + eyeH * 0.24f
+                        drawLine(lineWhite, Offset(x0 - 2f, startY), Offset(x0 + eyeW + 2f, endY), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                    } else if (face == FaceMood.SAD) {
+                        val startY = if (isRight) browY - eyeH * 0.08f else browY + eyeH * 0.24f
+                        val endY = if (isRight) browY + eyeH * 0.24f else browY - eyeH * 0.08f
+                        drawLine(lineWhite, Offset(x0 - 2f, startY), Offset(x0 + eyeW + 2f, endY), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                    }
                 }
             }
+
+            // Animated robot mouth at bottom center when TALK is active
+            val mouthY = size.height * 0.84f
+            val mouthW = size.width * 0.24f
+            if (isTalking && !isSleeping) {
+                val mh = (4.dp.toPx() + 10.dp.toPx() * talkPulse)
+                drawRoundRect(
+                    color = NothingRed,
+                    topLeft = Offset(size.width / 2f - mouthW / 2f, mouthY - mh / 2f),
+                    size = Size(mouthW, mh),
+                    cornerRadius = CornerRadius(mh / 2f, mh / 2f),
+                    style = Stroke(width = 2.dp.toPx())
+                )
+            } else {
+                drawLine(
+                    color = Color(0xFF3A3A3C),
+                    start = Offset(size.width / 2f - mouthW * 0.45f, mouthY),
+                    end = Offset(size.width / 2f + mouthW * 0.45f, mouthY),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Single status dot top-right inside OLED bezel
+            drawCircle(
+                color = if (isTalking) NothingRed else if (isSleeping) Color(0xFF3A3A3C) else Color.White,
+                radius = 3.dp.toPx(),
+                center = Offset(size.width - 8.dp.toPx(), 8.dp.toPx())
+            )
         }
     }
 }

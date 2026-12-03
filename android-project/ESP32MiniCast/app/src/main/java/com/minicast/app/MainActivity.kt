@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.minicast.app.bluetooth.BluetoothManager
 import com.minicast.app.bluetooth.BluetoothService
 import com.minicast.app.display.BitmapTransfer
@@ -50,7 +52,8 @@ class MainActivity : ComponentActivity() {
         requestBluetoothPermissions()
 
         setContent {
-            MiniCastTheme {
+            val settings by settingsManager.settings.collectAsState()
+            MiniCastTheme(darkTheme = settings.isDarkTheme) {
                 MiniCastNav(
                     btManager = btManager,
                     btService = btService,

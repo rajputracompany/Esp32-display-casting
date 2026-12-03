@@ -3,10 +3,9 @@ package com.minicast.app.display
 import android.graphics.Bitmap
 import android.graphics.Color
 import com.minicast.app.bluetooth.BluetoothProtocol
-import kotlin.math.roundToInt
 
 data class MonochromeConversionResult(
-    val packedBytes: ByteArray, // 1024 bytes (MSB first, horizontal 128x64 for Adafruit_SSD1306 drawBitmap)
+    val packedBytes: ByteArray,
     val previewBitmap: Bitmap
 )
 
@@ -66,9 +65,9 @@ object ImageConverter {
                     val byteIndex = y * (w / 8) + (x / 8)
                     val bitMask = 0x80 ushr (x % 8)
                     outBytes[byteIndex] = (outBytes[byteIndex].toInt() or bitMask).toByte()
-                    preview.setPixel(x, y, Color.rgb(34, 211, 238)) // Electric cyan OLED phosphor preview
+                    preview.setPixel(x, y, Color.rgb(255, 255, 255))
                 } else {
-                    preview.setPixel(x, y, Color.rgb(11, 14, 20))
+                    preview.setPixel(x, y, Color.rgb(0, 0, 0))
                 }
             }
         }

@@ -151,6 +151,11 @@ void setState(MiniCastProtocol::DeviceState next, bool preserveExpression = fals
   } else if (next == MiniCastProtocol::DeviceState::LOW_POWER_SLEEP) {
     activeCustomMode = CustomMode::NONE;
     powerMgr.enterLowPowerSleep();
+    if (SerialBT.hasClient()) SerialBT.println("STATE|sleep");
+  }
+
+  if (next == MiniCastProtocol::DeviceState::IDLE_EYE || next == MiniCastProtocol::DeviceState::WAKE_ANIMATION) {
+    if (SerialBT.hasClient()) SerialBT.println("STATE|awake");
   }
 
   sendStatus();
@@ -321,6 +326,77 @@ void handleCommand(const String& rawLine) {
 
   if (cmd == "STATUS") {
     sendStatus();
+    if (deviceState == MiniCastProtocol::DeviceState::LOW_POWER_SLEEP ||
+        deviceState == MiniCastProtocol::DeviceState::SLEEP_ANIMATION) {
+      SerialBT.println("STATE|sleep");
+    } else {
+      SerialBT.println("STATE|awake");
+    }
+    return;
+  }
+
+  if (cmd == "BLINK") {
+    wakeIfSleeping();
+    setState(MiniCastProtocol::DeviceState::IDLE_EYE, true);
+    eyeRenderer.triggerBlink();
+    SerialBT.println("OK|BLINK");
+    return;
+  }
+
+  if (cmd == "SHOWTIME") {
+    wakeIfSleeping();
+    currentText = String(millis() / 60000UL) + "m UP";
+    textAlign = "CENTER";
+    activeCustomMode = CustomMode::STATIC_TEXT;
+    setState(MiniCastProtocol::DeviceState::CUSTOM_DISPLAY);
+    renderStaticText();
+    SerialBT.println("OK|SHOWTIME");
+    return;
+  }
+
+  if (cmd == "LOOK") {
+    wakeIfSleeping();
+    String arg = rest;
+    arg.toUpperCase();
+    arg.trim();
+    setState(MiniCastProtocol::DeviceState::IDLE_EYE, true);
+    if (arg == "LEFT") eyeRenderer.setLook(-0.9f, 0.0f);
+    else if (arg == "RIGHT") eyeRenderer.setLook(0.9f, 0.0f);
+    else eyeRenderer.setLook(0.0f, 0.0f);
+    SerialBT.println("OK|LOOK|" + arg);
+    return;
+  }
+
+  if (cmd == "TALK") {
+    wakeIfSleeping();
+    String arg = rest;
+    arg.toUpperCase();
+    arg.trim();
+    bool talking = (arg == "START" || arg == "1");
+    setState(MiniCastProtocol::DeviceState::IDLE_EYE, true);
+    eyeRenderer.setTalking(talking);
+    SerialBT.println("OK|TALK|" + arg);
+    return;
+  }
+
+  if (cmd == "FACE") {
+    wakeIfSleeping();
+    String arg = rest;
+    arg.toUpperCase();
+    arg.trim();
+    EyeExpression expr;
+    if (EyeRenderer::parseExpression(arg, expr)) {
+      activeCustomMode = CustomMode::NONE;
+      deviceState = MiniCastProtocol::DeviceState::IDLE_EYE;
+      stateEnteredMs = millis();
+      powerMgr.wakeFromSleep(cfg.oledContrast);
+      eyeRenderer.setExpression(expr);
+      eyeRenderer.render(millis());
+      sendStatus();
+      SerialBT.println("OK|FACE|" + arg);
+    } else {
+      SerialBT.println("ERR|BAD_FACE|" + arg);
+    }
     return;
   }
 

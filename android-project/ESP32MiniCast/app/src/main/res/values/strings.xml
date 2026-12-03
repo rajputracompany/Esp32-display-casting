@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">ライダ</string>
-    <string name="bt_permission_rationale">ライダ uses Bluetooth Classic to pair and send commands to your ESP32 or Arduino Nano OLED display.</string>
+    <string name="app_name">MiniCast</string>
+    <string name="bt_permission_rationale">MiniCast uses Bluetooth Classic SPP to connect and cast to your ESP32 OLED robot face.</string>
 </resources>

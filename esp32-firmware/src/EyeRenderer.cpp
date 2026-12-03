@@ -31,6 +31,8 @@ EyeParams EyeRenderer::presetFor(EyeExpression expr) {
       return { 38, 36, 12, 0.20f, 0.08f, 0.65f, -0.15f,  0.30f, 6.5f,  2.5f, 1.00f, false };
     case EyeExpression::ANGRY:
       return { 40, 36, 10, 0.22f, 0.06f,-0.75f,  0.00f,  0.05f, 5.5f,  1.0f, 1.00f, false };
+    case EyeExpression::LOVE:
+      return { 40, 38, 16, 0.02f, 0.18f, 0.00f,  0.00f, -0.05f, 7.5f, -1.5f, 1.00f, true };
     case EyeExpression::NEUTRAL:
     default:
       // Classic calm symmetric robotic eyes
@@ -56,6 +58,7 @@ const char* EyeRenderer::expressionName() const {
     case EyeExpression::SURPRISED: return "SURPRISED";
     case EyeExpression::SAD:       return "SAD";
     case EyeExpression::ANGRY:     return "ANGRY";
+    case EyeExpression::LOVE:      return "LOVE";
     case EyeExpression::NEUTRAL:
     default:                       return "NEUTRAL";
   }
@@ -73,6 +76,7 @@ bool EyeRenderer::parseExpression(const String& name, EyeExpression& out) {
   if (u == "SURPRISED") { out = EyeExpression::SURPRISED; return true; }
   if (u == "SAD")       { out = EyeExpression::SAD;       return true; }
   if (u == "ANGRY")     { out = EyeExpression::ANGRY;     return true; }
+  if (u == "LOVE")      { out = EyeExpression::LOVE;      return true; }
   return false;
 }
 
@@ -328,6 +332,11 @@ void EyeRenderer::render(uint32_t nowMs) {
 
   drawSingleEye(cxL, baseY, wL, hL, rL, false, blinkAmount);
   drawSingleEye(cxR, baseY, wR, hR, rR, true, blinkAmount);
+
+  if (_isTalking && !_inSleepAnim && !_sleepAnimDone) {
+    int16_t mh = 3 + static_cast<int16_t>((sinf(nowMs * 0.025f) + 1.0f) * 3.5f);
+    _display->fillRoundRect(48, 56 - mh / 2, 32, mh, max<int16_t>(1, mh / 2), SSD1306_WHITE);
+  }
 
   _display->display();
 }

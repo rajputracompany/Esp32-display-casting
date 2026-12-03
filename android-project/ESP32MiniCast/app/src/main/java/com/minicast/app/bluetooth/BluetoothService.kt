@@ -76,7 +76,6 @@ class BluetoothService(
                         secure.connect()
                         secure
                     } catch (_: IOException) {
-                        // Fallback to insecure RFCOMM socket for ESP32/HC-05 modules without strict bonding
                         val insecure = remote.createInsecureRfcommSocketToServiceRecord(BluetoothProtocol.SPP_UUID)
                         insecure.connect()
                         insecure
@@ -87,14 +86,13 @@ class BluetoothService(
                     _connectionState.value = ConnectionState.Connected(device)
                     startReaderLoop(rfcomm)
 
-                    // Allow RFCOMM stream to settle, then query status and sync app config
                     delay(180)
                     sendCommand(BluetoothProtocol.cmdStatus())
                     onConnectedSync?.invoke()
                 } catch (e: Exception) {
                     disconnectInternal()
                     _connectionState.value = ConnectionState.Error(
-                        e.message ?: "Could not open SPP connection to ${device.name}"
+                        e.message ?: "SPP connection failed"
                     )
                 }
             }
@@ -126,7 +124,9 @@ class BluetoothService(
                     val trimmed = line.trim()
                     if (trimmed.isEmpty()) continue
                     _incomingLines.tryEmit(trimmed)
-                    BluetoothProtocol.parseStatus(trimmed)?.let { _deviceStatus.value = it }
+                    BluetoothProtocol.applyIncomingLine(trimmed, _deviceStatus.value)?.let { updated ->
+                        _deviceStatus.value = updated
+                    }
                     pendingAck?.let { deferred ->
                         if (trimmed.startsWith("OK|") || trimmed.startsWith("ACK|") ||
                             trimmed.startsWith("NAK|") || trimmed.startsWith("ERR|")
@@ -136,14 +136,12 @@ class BluetoothService(
                     }
                 }
             } catch (_: IOException) {
-                // Socket closed or link dropped
             } finally {
-                // Only update error state if this socket is still the active socket and user didn't disconnect
                 if (socket === rfcomm && !userRequestedDisconnect &&
                     _connectionState.value is ConnectionState.Connected
                 ) {
                     disconnectInternal()
-                    _connectionState.value = ConnectionState.Error("Bluetooth link lost — tap Reconnect")
+                    _connectionState.value = ConnectionState.Error("Link lost")
                 }
             }
         }
@@ -155,11 +153,11 @@ class BluetoothService(
             try {
                 out.write((command + "\n").toByteArray(Charsets.UTF_8))
                 out.flush()
-                delay(12) // Prevent back-to-back SPP packet coalescing glitches
+                delay(12)
                 true
             } catch (e: IOException) {
                 disconnectInternal()
-                _connectionState.value = ConnectionState.Error("Transmission failed: ${e.message}")
+                _connectionState.value = ConnectionState.Error("Send failed: ${e.message}")
                 false
             }
         }
@@ -177,7 +175,7 @@ class BluetoothService(
                     withTimeoutOrNull(timeoutMs) { waiter.await() }
                 } catch (e: IOException) {
                     disconnectInternal()
-                    _connectionState.value = ConnectionState.Error("Transmission failed: ${e.message}")
+                    _connectionState.value = ConnectionState.Error("Send failed: ${e.message}")
                     null
                 } finally {
                     pendingAck = null

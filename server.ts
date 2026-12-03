@@ -20,8 +20,11 @@ interface ProjectFileEntry {
   category: 'android' | 'firmware' | 'nano';
   relativePath: string;
   content: string;
+  isBinary?: boolean;
   sizeBytes: number;
 }
+
+const BINARY_EXTS = new Set(['.ttf', '.otf', '.png', '.webp', '.jar', '.keystore']);
 
 function collectFiles(
   baseDir: string,
@@ -37,13 +40,17 @@ function collectFiles(
     if (entry.isDirectory()) {
       results.push(...collectFiles(baseDir, category, fullPath));
     } else if (entry.isFile()) {
-      const content = fs.readFileSync(fullPath, 'utf-8');
+      const ext = path.extname(entry.name).toLowerCase();
+      const isBinary = BINARY_EXTS.has(ext);
+      const rawBuf = fs.readFileSync(fullPath);
+      const content = isBinary ? rawBuf.toString('base64') : rawBuf.toString('utf-8');
       const relativePath = path.relative(baseDir, fullPath).split(path.sep).join('/');
       results.push({
         category,
         relativePath,
         content,
-        sizeBytes: Buffer.byteLength(content, 'utf-8'),
+        isBinary,
+        sizeBytes: rawBuf.byteLength,
       });
     }
   }
@@ -162,13 +169,13 @@ async function startServer() {
         if (target === 'all' || target === 'android') {
           const androidFiles = collectFiles(ANDROID_DIR, 'android');
           for (const f of androidFiles) {
-            zip.file(`android-project/${f.relativePath}`, f.content);
+            zip.file(`android-project/${f.relativePath}`, f.isBinary ? Buffer.from(f.content, 'base64') : f.content);
           }
         }
         if (target === 'all' || target === 'firmware') {
           const firmwareFiles = collectFiles(FIRMWARE_DIR, 'firmware');
           for (const f of firmwareFiles) {
-            zip.file(`esp32-firmware/${f.relativePath}`, f.content);
+            zip.file(`esp32-firmware/${f.relativePath}`, f.isBinary ? Buffer.from(f.content, 'base64') : f.content);
           }
         }
       }
@@ -362,7 +369,7 @@ async function startServer() {
         session.token
       )) as { tree: { sha: string } };
 
-      let filesToPush: Array<{ path: string; content: string }> = [];
+      let filesToPush: Array<{ path: string; content: string; isBinary?: boolean }> = [];
       if (targetBoard === 'nano') {
         filesToPush = buildNanoBundleFiles();
       } else {
@@ -374,10 +381,12 @@ async function startServer() {
               ? f.relativePath
               : `android-project/${f.relativePath}`,
             content: f.content,
+            isBinary: f.isBinary,
           })),
           ...firmwareFiles.map((f) => ({
             path: `esp32-firmware/${f.relativePath}`,
             content: f.content,
+            isBinary: f.isBinary,
           })),
         ];
         const rootWf = path.join(ROOT_DIR, '.github/workflows/build-apk.yml');
@@ -399,7 +408,10 @@ async function startServer() {
               session.token,
               {
                 method: 'POST',
-                body: JSON.stringify({ content: file.content, encoding: 'utf-8' }),
+                body: JSON.stringify({
+                  content: file.content,
+                  encoding: file.isBinary ? 'base64' : 'utf-8',
+                }),
               }
             )) as { sha: string };
             return {

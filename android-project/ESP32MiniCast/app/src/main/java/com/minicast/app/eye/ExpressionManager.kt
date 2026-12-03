@@ -1,34 +1,35 @@
 package com.minicast.app.eye
 
-import androidx.compose.ui.graphics.Color
-import com.minicast.app.bluetooth.EyeExpression
-import com.minicast.app.ui.theme.ElectricCyan
-import com.minicast.app.ui.theme.StatusAmber
+import com.minicast.app.bluetooth.FaceMood
 
-data class ExpressionMeta(
-    val expression: EyeExpression,
-    val title: String,
-    val subtitle: String,
-    val accentColor: Color
+enum class FaceButtonAction {
+    HAPPY,
+    SAD,
+    ANGRY,
+    SLEEPY,
+    SURPRISED,
+    LOVE,
+    LOOK_LEFT,
+    LOOK_RIGHT,
+    BLINK
+}
+
+data class FaceButtonSpec(
+    val action: FaceButtonAction,
+    val label: String,
+    val mood: FaceMood? = null
 )
 
 class ExpressionManager {
-    val allExpressions: List<ExpressionMeta> = listOf(
-        ExpressionMeta(EyeExpression.NEUTRAL, "Neutral", "Calm natural blink and gaze", ElectricCyan),
-        ExpressionMeta(EyeExpression.HAPPY, "Happy", "Warm curved lower squint", ElectricCyan),
-        ExpressionMeta(EyeExpression.EXCITED, "Excited", "Wide bright alert pupil", ElectricCyan),
-        ExpressionMeta(EyeExpression.CURIOUS, "Curious", "Tilted attentive side glance", StatusAmber),
-        ExpressionMeta(EyeExpression.SLEEPY, "Sleepy", "Heavy half-closed eyelids", ElectricCyan),
-        ExpressionMeta(EyeExpression.SURPRISED, "Surprised", "Tall wide sclera, pinpoint pupil", ElectricCyan),
-        ExpressionMeta(EyeExpression.SAD, "Sad", "Drooping outer brow corners", ElectricCyan),
-        ExpressionMeta(EyeExpression.ANGRY, "Angry", "Sharply angled furrowed brow", ElectricCyan)
+    val gridButtons: List<FaceButtonSpec> = listOf(
+        FaceButtonSpec(FaceButtonAction.HAPPY, "HAPPY", FaceMood.HAPPY),
+        FaceButtonSpec(FaceButtonAction.SAD, "SAD", FaceMood.SAD),
+        FaceButtonSpec(FaceButtonAction.ANGRY, "ANGRY", FaceMood.ANGRY),
+        FaceButtonSpec(FaceButtonAction.SLEEPY, "SLEEPY", FaceMood.SLEEPY),
+        FaceButtonSpec(FaceButtonAction.SURPRISED, "SURPRISED", FaceMood.SURPRISED),
+        FaceButtonSpec(FaceButtonAction.LOVE, "LOVE", FaceMood.LOVE),
+        FaceButtonSpec(FaceButtonAction.LOOK_LEFT, "LOOK LEFT"),
+        FaceButtonSpec(FaceButtonAction.LOOK_RIGHT, "LOOK RIGHT"),
+        FaceButtonSpec(FaceButtonAction.BLINK, "BLINK")
     )
-
-    companion object {
-        fun colorFor(expr: EyeExpression): Color = when (expr) {
-            EyeExpression.CURIOUS -> StatusAmber
-            EyeExpression.NEUTRAL -> ElectricCyan
-            else -> ElectricCyan
-        }
-    }
 }

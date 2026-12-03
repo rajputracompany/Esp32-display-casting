@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bluetooth, Cpu, Eye, Home, Moon, Settings, Smile, Sun, Tv } from 'lucide-react';
+import { Code2, Eye, Home, Image as ImageIcon, Settings } from 'lucide-react';
 import { BluetoothModal } from './components/BluetoothModal';
 import { DeliverablesExplorer } from './components/DeliverablesExplorer';
 import { DisplayStudioPanel } from './components/DisplayStudioPanel';
 import { EyeControlPanel } from './components/EyeControlPanel';
+import { DotGrid5x5 } from './components/NothingPrimitives';
 import { OledViewport } from './components/OledViewport';
 import { SettingsPanel } from './components/SettingsPanel';
 import { bytesToHex, crc32Hex, xorChecksumHex } from './engine/oledEngine';
@@ -21,39 +22,36 @@ import {
 
 const DEFAULT_SETTINGS: MiniCastSettings = {
   deviceName: 'ESP32-MiniCast',
+  isDarkTheme: true,
   isAdvancedMode: false,
   sleepTimeoutSec: 45,
   customDisplayTimeoutSec: 20,
   wakeAnimEnabled: true,
   defaultExpression: 'NEUTRAL',
   animationSpeed: 6,
-  oledContrast: 215,
+  oledContrast: 200,
   scrollSpeed: 3,
-  defaultMode: 'EYE',
 };
-
-const STATE_PIPELINE: Array<{ id: DeviceState; label: string }> = [
-  { id: 'BOOT', label: 'Boot' },
-  { id: 'WAKE_ANIMATION', label: 'Wake' },
-  { id: 'IDLE_EYE', label: 'Idle Eye' },
-  { id: 'CUSTOM_DISPLAY', label: 'Custom Display' },
-  { id: 'SLEEP_ANIMATION', label: 'Sleep Anim' },
-  { id: 'LOW_POWER_SLEEP', label: 'Low-Power Sleep' },
-];
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [settings, setSettings] = useState<MiniCastSettings>(DEFAULT_SETTINGS);
 
-  // Bluetooth connection state
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', settings.isDarkTheme);
+  }, [settings.isDarkTheme]);
+
+  // Bluetooth SPP state
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('DISCONNECTED');
   const [isBtModalOpen, setIsBtModalOpen] = useState(false);
 
-  // ESP32 State Machine
+  // ESP32 State Machine & Battery Telemetry (STATUS|STATE=...|EXPR=...|MODE=...|BATT=...|VOLT=...|FW=...|UPTIME=...)
   const [deviceState, setDeviceState] = useState<DeviceState>('IDLE_EYE');
   const [displayMode, setDisplayMode] = useState<CustomDisplayMode>('EYE');
   const [expression, setExpression] = useState<EyeExpression>('NEUTRAL');
+  const [gazeDirection, setGazeDirection] = useState<'LEFT' | 'CENTER' | 'RIGHT'>('CENTER');
   const [isIdleEnabled, setIsIdleEnabled] = useState(true);
+  const [batteryPercent, setBatteryPercent] = useState<number>(87);
   const [manualGazeX, setManualGazeX] = useState<number | null>(null);
   const [manualGazeUntil, setManualGazeUntil] = useState(0);
 
@@ -62,18 +60,14 @@ export default function App() {
   const [sleepCount, setSleepCount] = useState(0);
 
   // Custom display payloads
-  const [customText, setCustomText] = useState('MiniCast Ready');
+  const [customText, setCustomText] = useState('MINICAST READY');
   const [textAlign, setTextAlign] = useState<TextAlignment>('CENTER');
   const [bitmapBytes, setBitmapBytes] = useState<Uint8Array | null>(null);
-  const [activeAnim, setActiveAnim] = useState<BuiltinAnimation>('ORB');
+  const [builtinAnim, setBuiltinAnim] = useState<BuiltinAnimation>('ORB');
   const [transferProgress, setTransferProgress] = useState<number | null>(null);
-
-  // Simulated 18650 1200mAh battery telemetry
-  const [batteryPercent] = useState(88);
-  const [batteryMv] = useState(4040);
   const [showPixelGrid, setShowPixelGrid] = useState(false);
 
-  // SPP Packet Log (Advanced Mode)
+  // SPP Packet Log (Developer Telemetry)
   const [packetLog, setPacketLog] = useState<PacketLogEntry[]>([]);
   const packetIdRef = useRef(1);
   const lastActivityRef = useRef<number>(Date.now());
@@ -82,13 +76,23 @@ export default function App() {
   const logPacket = useCallback((direction: 'TX' | 'RX', payload: string) => {
     const timestamp = new Date().toLocaleTimeString('en-US', { hour12: false });
     setPacketLog((prev) =>
-      [{ id: packetIdRef.current++, timestamp, direction, payload }, ...prev].slice(0, 40)
+      [{ id: packetIdRef.current++, timestamp, direction, payload }, ...prev].slice(0, 36)
     );
   }, []);
 
   const markActivity = useCallback(() => {
     lastActivityRef.current = Date.now();
   }, []);
+
+  const emitSimulatedStatus = useCallback(
+    (nextState: DeviceState, nextExpr: EyeExpression, nextMode: CustomDisplayMode) => {
+      logPacket(
+        'RX',
+        `STATUS|STATE=${nextState}|EXPR=${nextExpr}|MODE=${nextMode}|BATT=${batteryPercent}|VOLT=4040|FW=1.2.0`
+      );
+    },
+    [batteryPercent, logPacket]
+  );
 
   const wakeIfNeeded = useCallback(() => {
     markActivity();
@@ -102,7 +106,6 @@ export default function App() {
     }
   }, [deviceState, markActivity, settings.defaultExpression]);
 
-  // Smart automatic state machine timer (custom display timeout + inactivity sleep)
   useEffect(() => {
     const timer = window.setInterval(() => {
       const now = Date.now();
@@ -111,41 +114,59 @@ export default function App() {
           setDisplayMode('EYE');
           setDeviceState('IDLE_EYE');
           setExpression(settings.defaultExpression);
-          logPacket('RX', 'STATE|IDLE_EYE (Display timeout)');
+          emitSimulatedStatus('IDLE_EYE', settings.defaultExpression, 'EYE');
         }
-      } else if (deviceState === 'IDLE_EYE') {
+      } else if (deviceState === 'IDLE_EYE' && isIdleEnabled) {
         if (now - lastActivityRef.current >= settings.sleepTimeoutSec * 1000) {
           setSleepCount((c) => c + 1);
           setDeviceState('SLEEP_ANIMATION');
           setExpression('SLEEPY');
-          logPacket('RX', 'STATE|SLEEP_ANIMATION (Inactivity timeout)');
           setTimeout(() => {
             setDeviceState((curr) => (curr === 'SLEEP_ANIMATION' ? 'LOW_POWER_SLEEP' : curr));
-            logPacket('RX', 'STATE|LOW_POWER_SLEEP (SSD1306 0xAE OFF)');
-          }, 1200);
+            emitSimulatedStatus('LOW_POWER_SLEEP', 'SLEEPY', 'EYE');
+          }, 1100);
         }
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [deviceState, settings.customDisplayTimeoutSec, settings.sleepTimeoutSec, settings.defaultExpression, logPacket]);
+  }, [
+    deviceState,
+    isIdleEnabled,
+    settings.customDisplayTimeoutSec,
+    settings.sleepTimeoutSec,
+    settings.defaultExpression,
+    emitSimulatedStatus,
+  ]);
 
   const handleConnectDevice = (name: string) => {
     setConnectionStatus('PAIRING');
     setSettings((s) => ({ ...s, deviceName: name }));
-    logPacket('TX', `CONNECT|RFCOMM_SPP|${name}`);
+    logPacket('TX', `CONNECT|${name}`);
     setTimeout(() => {
       setConnectionStatus('CONNECTED');
+      setBatteryPercent(88);
       logPacket('TX', 'STATUS');
-      logPacket(
-        'RX',
-        `STATUS|STATE=${deviceState}|EXPR=${expression}|MODE=${displayMode}|BATT=${batteryPercent}|VOLT=${batteryMv}|FW=1.2.0`
-      );
-    }, 650);
+      emitSimulatedStatus(deviceState, expression, displayMode);
+    }, 550);
   };
 
   const handleDisconnect = () => {
     setConnectionStatus('DISCONNECTED');
     logPacket('TX', 'DISCONNECT');
+  };
+
+  const handleRequestStatus = () => {
+    logPacket('TX', 'STATUS');
+    emitSimulatedStatus(deviceState, expression, displayMode);
+  };
+
+  const handleSyncAll = () => {
+    logPacket('TX', `CFG|SLEEP_MS|${settings.sleepTimeoutSec * 1000}`);
+    logPacket('TX', `CFG|DISPLAY_MS|${settings.customDisplayTimeoutSec * 1000}`);
+    logPacket('TX', `CFG|SPEED|${settings.animationSpeed}`);
+    logPacket('TX', `CFG|CONTRAST|${settings.oledContrast}`);
+    logPacket('TX', `CFG|DEFAULT_EXPR|${settings.defaultExpression}`);
+    logPacket('RX', 'OK|CFG|SYNC');
   };
 
   const handleSelectExpression = useCallback(
@@ -154,8 +175,9 @@ export default function App() {
       setDisplayMode('EYE');
       setDeviceState('IDLE_EYE');
       setExpression(expr);
-      logPacket('TX', `EYE|${expr}`);
-      logPacket('RX', `OK|EYE|${expr}`);
+      const cmd = `EYE|${expr}`;
+      logPacket('TX', cmd);
+      logPacket('RX', `OK|${cmd}`);
     },
     [logPacket, wakeIfNeeded]
   );
@@ -173,11 +195,13 @@ export default function App() {
     wakeIfNeeded();
     setDisplayMode('EYE');
     setDeviceState('IDLE_EYE');
+    setGazeDirection(dir);
     const val = dir === 'LEFT' ? -0.9 : dir === 'RIGHT' ? 0.9 : 0;
     setManualGazeX(val);
     setManualGazeUntil(performance.now() + 3500);
-    logPacket('TX', `EYE|LOOK_${dir}`);
-    logPacket('RX', `OK|EYE|LOOK_${dir}`);
+    const cmd = `EYE|LOOK_${dir}`;
+    logPacket('TX', cmd);
+    logPacket('RX', `OK|${cmd}`);
   };
 
   const handleWake = () => {
@@ -191,7 +215,7 @@ export default function App() {
     setTimeout(() => {
       setDeviceState((curr) => (curr === 'WAKE_ANIMATION' ? 'IDLE_EYE' : curr));
       setExpression((currExpr) => (currExpr === 'HAPPY' ? settings.defaultExpression : currExpr));
-    }, 1100);
+    }, 950);
   };
 
   const handleSleep = () => {
@@ -203,12 +227,12 @@ export default function App() {
     logPacket('RX', 'OK|EYE|SLEEP');
     setTimeout(() => {
       setDeviceState((curr) => (curr === 'SLEEP_ANIMATION' ? 'LOW_POWER_SLEEP' : curr));
-    }, 1150);
+    }, 1050);
   };
 
   const handleSendStaticText = (text: string, align: TextAlignment) => {
     wakeIfNeeded();
-    const clean = text.replace(/\|/g, ' ').trim() || 'MiniCast';
+    const clean = text.replace(/\|/g, ' ').trim() || 'MINICAST';
     setCustomText(clean);
     setTextAlign(align);
     setDisplayMode('TEXT');
@@ -220,7 +244,7 @@ export default function App() {
 
   const handleSendScrollText = (text: string) => {
     wakeIfNeeded();
-    const clean = text.replace(/\|/g, ' ').trim() || 'MiniCast';
+    const clean = text.replace(/\|/g, ' ').trim() || 'MINICAST';
     setCustomText(clean);
     setDisplayMode('SCROLL');
     setDeviceState('CUSTOM_DISPLAY');
@@ -235,6 +259,24 @@ export default function App() {
     setDeviceState('IDLE_EYE');
     logPacket('TX', 'CLEAR');
     logPacket('RX', 'OK|CLEAR');
+  };
+
+  const handleStartAnim = (anim: BuiltinAnimation) => {
+    wakeIfNeeded();
+    setBuiltinAnim(anim);
+    setDisplayMode('ANIM');
+    setDeviceState('CUSTOM_DISPLAY');
+    customEnteredRef.current = Date.now();
+    logPacket('TX', `ANIM|${anim}`);
+    logPacket('RX', `OK|ANIM|${anim}`);
+  };
+
+  const handleStopAnim = () => {
+    markActivity();
+    setDisplayMode('EYE');
+    setDeviceState('IDLE_EYE');
+    logPacket('TX', 'ANIM|STOP');
+    logPacket('RX', 'OK|ANIM|STOP');
   };
 
   const handleTransmitBitmap = async (bytes: Uint8Array, label: string) => {
@@ -253,7 +295,7 @@ export default function App() {
         logPacket('RX', `ACK|${i}`);
       }
       setTransferProgress((i + 1) / totalChunks);
-      await new Promise((r) => setTimeout(r, 28));
+      await new Promise((r) => setTimeout(r, 24));
     }
 
     logPacket('TX', `IMG_END|${crc}`);
@@ -265,55 +307,41 @@ export default function App() {
     setTransferProgress(null);
   };
 
-  const handleStartAnimation = (anim: BuiltinAnimation) => {
-    wakeIfNeeded();
-    setActiveAnim(anim);
-    setDisplayMode('ANIM');
-    setDeviceState('CUSTOM_DISPLAY');
-    customEnteredRef.current = Date.now();
-    logPacket('TX', `ANIM|${anim}`);
-    logPacket('RX', `OK|ANIM|${anim}`);
-  };
-
-  const handleStopAnimation = () => {
-    markActivity();
-    setDisplayMode('EYE');
-    setDeviceState('IDLE_EYE');
-    logPacket('TX', 'ANIM|STOP');
-    logPacket('RX', 'OK|ANIM|STOP');
-  };
-
   const handleUpdateSettings = (patch: Partial<MiniCastSettings>) => {
     setSettings((prev) => {
       const next = { ...prev, ...patch };
       if (patch.animationSpeed !== undefined) logPacket('TX', `CFG|SPEED|${patch.animationSpeed}`);
       if (patch.sleepTimeoutSec !== undefined) logPacket('TX', `CFG|SLEEP_MS|${patch.sleepTimeoutSec * 1000}`);
+      if (patch.customDisplayTimeoutSec !== undefined) logPacket('TX', `CFG|DISPLAY_MS|${patch.customDisplayTimeoutSec * 1000}`);
       if (patch.oledContrast !== undefined) logPacket('TX', `CFG|CONTRAST|${patch.oledContrast}`);
+      if (patch.scrollSpeed !== undefined) logPacket('TX', `CFG|SCROLL_SPEED|${patch.scrollSpeed}`);
+      if (patch.wakeAnimEnabled !== undefined) logPacket('TX', `CFG|WAKE_ANIM|${patch.wakeAnimEnabled ? 1 : 0}`);
+      if (patch.defaultExpression !== undefined) logPacket('TX', `CFG|DEFAULT_EXPR|${patch.defaultExpression}`);
       return next;
     });
   };
 
   const navItems: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'overview', label: 'Overview', icon: Home },
-    { id: 'eye', label: 'Eye Control', icon: Eye },
-    { id: 'studio', label: 'Display Studio', icon: Tv },
+    { id: 'overview', label: 'Home', icon: Home },
+    { id: 'eye', label: 'Eyes', icon: Eye },
+    { id: 'studio', label: 'Studio', icon: ImageIcon },
     { id: 'settings', label: 'Settings', icon: Settings },
-    { id: 'code', label: 'Code & Firmware', icon: Cpu },
+    { id: 'code', label: 'Code', icon: Code2 },
   ];
 
-  const showLiveOledColumn = activeTab !== 'code';
+  const isAwake = deviceState !== 'LOW_POWER_SLEEP' && deviceState !== 'SLEEP_ANIMATION';
 
   return (
-    <div className="min-h-screen bg-[#0B0E14] text-slate-100 pb-20 md:pb-10">
-      {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (5 single-line links) — Zone 3 (1 primary CTA) */}
-      <header className="sticky top-0 z-30 border-b border-[#1A2130] bg-[#0B0E14]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-6 py-3.5">
+    <div className="min-h-screen bg-[#F2F2F2] text-[#0A0A0A] transition-colors duration-200 dark:bg-black dark:text-white pb-24 md:pb-12">
+      {/* Top Bar Contract */}
+      <header className="sticky top-0 z-30 border-b border-[#D0D0D0] bg-[#F2F2F2] dark:border-[#262626] dark:bg-black">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-5 py-3.5">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className="font-display text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
+            className="font-dot text-lg tracking-wider text-[#0A0A0A] dark:text-white whitespace-nowrap shrink-0"
           >
-            ライダ
+            MINICAST
           </button>
 
           <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-6">
@@ -324,10 +352,10 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`border-b-2 py-1 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`border-b py-1 font-mono text-xs uppercase tracking-[0.14em] transition-colors duration-150 whitespace-nowrap shrink-0 ${
                     active
-                      ? 'border-cyan-400 text-cyan-300'
-                      : 'border-transparent text-slate-400 hover:border-slate-600 hover:text-slate-100'
+                      ? 'border-[#D71921] text-[#0A0A0A] dark:text-white'
+                      : 'border-transparent text-[#6E6E6E] hover:text-[#0A0A0A] dark:text-[#8C8C8C] dark:hover:text-white'
                   }`}
                 >
                   {item.label}
@@ -336,80 +364,32 @@ export default function App() {
             })}
           </nav>
 
-          <div className="shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsBtModalOpen(true)}
-              className={`flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                connectionStatus === 'CONNECTED'
-                  ? 'border border-cyan-400/50 bg-cyan-400/10 text-cyan-300 hover:bg-cyan-400/20'
-                  : 'bg-cyan-400 text-slate-950 hover:bg-cyan-300'
-              }`}
-            >
-              <Bluetooth className="h-3.5 w-3.5 shrink-0" />
-              {connectionStatus === 'CONNECTED' ? settings.deviceName : 'Connect Device'}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setIsBtModalOpen(true)}
+            className={`min-h-[40px] rounded-full px-4 font-mono text-xs uppercase tracking-[0.12em] transition-colors duration-150 whitespace-nowrap shrink-0 ${
+              connectionStatus === 'CONNECTED'
+                ? 'border border-[#D0D0D0] bg-white text-[#0A0A0A] dark:border-[#262626] dark:bg-[#0A0A0A] dark:text-white'
+                : 'bg-[#D71921] text-white hover:opacity-90'
+            }`}
+          >
+            {connectionStatus === 'CONNECTED' ? settings.deviceName : 'Connect'}
+          </button>
         </div>
       </header>
 
-      {/* Main Workspace */}
-      <main className="mx-auto max-w-7xl px-6 pt-6">
-        {/* Workspace Toolbar with Basic / Advanced Switch (kept out of top header per contract) */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-[#181F2D] pb-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-100 text-balance">
-              {activeTab === 'overview' && 'Interactive Robotic Eye & Wireless OLED'}
-              {activeTab === 'eye' && 'Robotic Eye Expression Studio'}
-              {activeTab === 'studio' && 'OLED Display Studio'}
-              {activeTab === 'settings' && 'Device Configuration'}
-              {activeTab === 'code' && 'Android Studio & ESP32 Deliverables'}
-            </h1>
-            <p className="mt-1 text-xs text-slate-400 tabular-nums">
-              <span>ESP32-WROOM-32</span>
-              <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
-              <span>Bluetooth Classic SPP</span>
-              <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
-              <span>128 × 64 SSD1306</span>
-            </p>
-          </div>
-
-          <div className="flex items-center gap-1 rounded-xl border border-[#1E2534] bg-[#11151E] p-1">
-            <button
-              type="button"
-              onClick={() => handleUpdateSettings({ isAdvancedMode: false })}
-              className={`min-h-[34px] rounded-lg px-3.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                !settings.isAdvancedMode
-                  ? 'bg-[#1D2434] text-cyan-300'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Basic Mode
-            </button>
-            <button
-              type="button"
-              onClick={() => handleUpdateSettings({ isAdvancedMode: true })}
-              className={`min-h-[34px] rounded-lg px-3.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                settings.isAdvancedMode
-                  ? 'bg-[#1D2434] text-cyan-300'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              Advanced Mode
-            </button>
-          </div>
-        </div>
-
-        {/* Workspace Content */}
-        {showLiveOledColumn ? (
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-            {/* Persistent Live Hardware OLED Monitor Column */}
+      {/* Main Content Grid */}
+      <main className="mx-auto max-w-6xl px-5 pt-6">
+        {activeTab !== 'code' ? (
+          <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+            {/* Persistent Live Hardware OLED Monitor */}
             <div className="space-y-4 lg:sticky lg:top-20 lg:col-span-5">
               <OledViewport
                 connectionStatus={connectionStatus}
                 deviceState={deviceState}
                 displayMode={displayMode}
                 expression={expression}
+                isIdleEnabled={isIdleEnabled}
                 manualGazeX={manualGazeX}
                 manualGazeUntil={manualGazeUntil}
                 blinkTriggerCount={blinkCount}
@@ -418,69 +398,40 @@ export default function App() {
                 customText={customText}
                 textAlign={textAlign}
                 bitmapBytes={bitmapBytes}
-                activeAnim={activeAnim}
+                builtinAnim={builtinAnim}
                 settings={settings}
-                batteryPercent={batteryPercent}
-                batteryMv={batteryMv}
                 showPixelGrid={showPixelGrid}
                 onTapOled={() => {
-                  if (deviceState === 'LOW_POWER_SLEEP' || deviceState === 'SLEEP_ANIMATION') {
-                    handleWake();
-                  } else {
-                    handleBlink();
-                  }
+                  if (!isAwake) handleWake();
+                  else handleBlink();
                 }}
               />
 
-              {/* Smart State Machine Pipeline */}
-              <div className="rounded-2xl border border-[#1E2534] bg-[#11151E] p-4">
-                <div className="mb-2.5 flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-300">Automatic Behaviour State</span>
-                  <span className="font-mono text-cyan-300">{deviceState}</span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-6">
-                  {STATE_PIPELINE.map((st) => {
-                    const active = deviceState === st.id;
-                    return (
-                      <div
-                        key={st.id}
-                        className={`rounded-lg border px-2 py-1.5 text-center text-[11px] font-medium transition-colors ${
-                          active
-                            ? 'border-cyan-400/70 bg-cyan-400/15 text-cyan-200'
-                            : 'border-[#1E2534] bg-[#0B0E14] text-slate-500'
-                        }`}
-                      >
-                        {st.label}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Advanced SPP Packet Log */}
               {settings.isAdvancedMode && (
-                <div className="rounded-2xl border border-[#1E2534] bg-[#11151E] p-4">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-200">Bluetooth SPP Packet Log</span>
+                <div className="rounded-[28px] border border-[#D0D0D0] bg-white p-5 dark:border-[#262626] dark:bg-[#0A0A0A]">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                      SPP LOG
+                    </span>
                     <button
                       type="button"
                       onClick={() => setPacketLog([])}
-                      className="text-xs text-slate-400 hover:text-slate-200"
+                      className="font-mono text-[10px] uppercase tracking-[0.12em] text-[#6E6E6E] hover:text-[#0A0A0A] dark:text-[#8C8C8C] dark:hover:text-white"
                     >
                       Clear
                     </button>
                   </div>
-                  <div className="max-h-44 overflow-y-auto rounded-xl border border-[#1A2130] bg-[#080B10] p-2.5 font-mono text-[11px] tabular-nums">
+                  <div className="max-h-40 overflow-y-auto rounded-[18px] border border-[#D0D0D0] bg-[#F2F2F2] p-3 font-mono text-[11px] tabular-nums dark:border-[#262626] dark:bg-black">
                     {packetLog.length === 0 ? (
-                      <p className="text-slate-500">Interact with controls to inspect SPP frames.</p>
+                      <p className="text-[#6E6E6E] dark:text-[#8C8C8C]">NO FRAMES</p>
                     ) : (
                       packetLog.map((entry) => (
                         <div key={entry.id} className="truncate py-0.5">
-                          <span className="text-slate-500">{entry.timestamp}</span>{' '}
-                          <span className={entry.direction === 'TX' ? 'text-cyan-400' : 'text-emerald-400'}>
+                          <span className="text-[#6E6E6E] dark:text-[#8C8C8C]">{entry.timestamp}</span>{' '}
+                          <span className={entry.direction === 'TX' ? 'text-[#D71921]' : 'text-[#0A0A0A] dark:text-white'}>
                             {entry.direction}
                           </span>{' '}
-                          <span className="text-slate-200">{entry.payload}</span>
+                          <span className="text-[#0A0A0A] dark:text-white">{entry.payload}</span>
                         </div>
                       ))
                     )}
@@ -489,124 +440,136 @@ export default function App() {
               )}
             </div>
 
-            {/* Active Tooling Column */}
+            {/* Active Screen Column */}
             <div className="lg:col-span-7">
               {activeTab === 'overview' && (
-                <div className="space-y-6">
-                  {/* Connection & Quick Actions */}
-                  <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] p-5 space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <h2 className="text-base font-semibold text-slate-100">
-                          {connectionStatus === 'CONNECTED'
-                            ? `Connected to ${settings.deviceName}`
-                            : 'Ready to Connect ライダ'}
-                        </h2>
-                        <p className="mt-0.5 text-xs text-slate-400">
-                          {connectionStatus === 'CONNECTED'
-                            ? 'Bluetooth Classic SPP link active · Tap quick actions or open a studio.'
-                            : 'Preview live on the left, or connect your paired ESP32-MiniCast / HC-05 over Bluetooth SPP.'}
-                        </p>
+                <div className="space-y-4">
+                  {/* Staggered Nothing Widget Grid matching HomeScreen.kt */}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+                    {/* Widget 1: Battery & Active Mode */}
+                    <div className="flex flex-col justify-between rounded-[28px] border border-[#D0D0D0] bg-white p-6 dark:border-[#262626] dark:bg-[#0A0A0A] sm:col-span-7">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                          BATTERY
+                        </span>
+                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                          {displayMode}
+                        </span>
                       </div>
+
+                      <div className="my-5">
+                        <div className="font-dot text-5xl tracking-tight text-[#0A0A0A] dark:text-white tabular-nums sm:text-6xl">
+                          {connectionStatus === 'CONNECTED' ? `${batteryPercent}%` : '--%'}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[#D0D0D0] pt-3 dark:border-[#262626]">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                          {expression}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleRequestStatus}
+                          className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#D71921] hover:underline underline-offset-4"
+                        >
+                          STATUS
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Widget 2: 5x5 Dot-Grid Status & Circular Connect Button */}
+                    <div className="flex flex-col items-center justify-between gap-5 rounded-[28px] border border-[#D0D0D0] bg-white p-6 dark:border-[#262626] dark:bg-[#0A0A0A] sm:col-span-5">
+                      <div className="flex w-full items-center justify-between">
+                        <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                          LINK
+                        </span>
+                        <DotGrid5x5 status={connectionStatus} size={28} />
+                      </div>
+
                       <button
                         type="button"
                         onClick={() => setIsBtModalOpen(true)}
-                        className="min-h-[42px] rounded-xl bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300 whitespace-nowrap"
+                        className={`flex h-28 w-28 items-center justify-center rounded-full border font-mono text-xs uppercase tracking-[0.14em] transition-colors duration-200 ${
+                          connectionStatus === 'CONNECTED'
+                            ? 'border-[#0A0A0A] bg-transparent text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-white dark:border-white dark:text-white dark:hover:bg-white dark:hover:text-black'
+                            : 'border-[#D71921] bg-[#D71921] text-white hover:opacity-90'
+                        }`}
                       >
-                        {connectionStatus === 'CONNECTED' ? 'Manage Link' : 'Connect Bluetooth'}
+                        {connectionStatus === 'CONNECTED' ? 'LINKED' : 'CONNECT'}
                       </button>
-                    </div>
 
-                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                      <button
-                        type="button"
-                        onClick={handleBlink}
-                        className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#232B3D] bg-[#0D1119] px-3 text-xs font-medium text-slate-100 hover:border-cyan-400/50"
-                      >
-                        <Eye className="h-4 w-4 text-cyan-400" />
-                        Blink
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectExpression('HAPPY')}
-                        className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#232B3D] bg-[#0D1119] px-3 text-xs font-medium text-slate-100 hover:border-cyan-400/50"
-                      >
-                        <Smile className="h-4 w-4 text-cyan-400" />
-                        Happy
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleWake}
-                        className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#232B3D] bg-[#0D1119] px-3 text-xs font-medium text-slate-100 hover:border-cyan-400/50"
-                      >
-                        <Sun className="h-4 w-4 text-cyan-400" />
-                        Wake Up
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSleep}
-                        className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#232B3D] bg-[#0D1119] px-3 text-xs font-medium text-slate-100 hover:border-cyan-400/50"
-                      >
-                        <Moon className="h-4 w-4 text-slate-300" />
-                        Sleep
-                      </button>
+                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                        {connectionStatus === 'CONNECTED' ? settings.deviceName : 'SPP OFFLINE'}
+                      </span>
                     </div>
                   </div>
 
-                  {/* Quick Studio Launchers */}
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {/* Quick Actions Row matching HomeScreen.kt (BLINK, HAPPY, WAKE, SLEEP) */}
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    {(
+                      [
+                        { label: 'Blink', action: handleBlink },
+                        { label: 'Happy', action: () => handleSelectExpression('HAPPY') },
+                        { label: 'Wake', action: handleWake },
+                        { label: 'Sleep', action: handleSleep },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        onClick={item.action}
+                        className="min-h-[52px] rounded-full border border-[#D0D0D0] bg-white px-4 font-mono text-xs uppercase tracking-[0.12em] text-[#0A0A0A] transition-colors duration-150 hover:border-[#0A0A0A] dark:border-[#262626] dark:bg-[#0A0A0A] dark:text-white dark:hover:border-white"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Navigation Shortcuts */}
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
                     <button
                       type="button"
                       onClick={() => setActiveTab('eye')}
-                      className="flex flex-col items-start rounded-2xl border border-[#1E2534] bg-[#12161F] p-5 text-left transition-colors hover:border-cyan-400/50"
+                      className="flex min-h-[88px] flex-col justify-between rounded-[28px] border border-[#D0D0D0] bg-white p-5 text-left transition-colors duration-150 hover:border-[#0A0A0A] dark:border-[#262626] dark:bg-[#0A0A0A] dark:hover:border-white"
                     >
-                      <span className="text-sm font-semibold text-slate-100">Robotic Eye Expressions</span>
-                      <span className="mt-1 text-xs leading-relaxed text-slate-400">
-                        Switch between 8 expressive moods, control directional gaze, and tune natural blinking.
+                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                        01
                       </span>
+                      <span className="font-dot text-base text-[#0A0A0A] dark:text-white">EYES</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setActiveTab('studio')}
-                      className="flex flex-col items-start rounded-2xl border border-[#1E2534] bg-[#12161F] p-5 text-left transition-colors hover:border-cyan-400/50"
+                      className="flex min-h-[88px] flex-col justify-between rounded-[28px] border border-[#D0D0D0] bg-white p-5 text-left transition-colors duration-150 hover:border-[#0A0A0A] dark:border-[#262626] dark:bg-[#0A0A0A] dark:hover:border-white"
                     >
-                      <span className="text-sm font-semibold text-slate-100">Display Studio</span>
-                      <span className="mt-1 text-xs leading-relaxed text-slate-400">
-                        Cast custom scrolling text, convert photos to 1-bit monochrome, or draw 128 × 64 pixel art.
+                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                        02
                       </span>
+                      <span className="font-dot text-base text-[#0A0A0A] dark:text-white">STUDIO</span>
                     </button>
-                  </div>
 
-                  {/* Consumer Onboarding Checklist */}
-                  <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] p-5">
-                    <div className="flex items-center justify-between gap-4">
-                      <h3 className="text-sm font-semibold text-slate-100">Quick-Start Onboarding</h3>
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('code')}
-                        className="text-xs font-medium text-cyan-300 hover:underline"
-                      >
-                        Get Android App & Firmware
-                      </button>
-                    </div>
-                    <ol className="mt-3 space-y-2 text-xs text-slate-400">
-                      <li>
-                        <span className="font-mono text-cyan-400">1.</span> Turn on your ライダ display (ESP32 DevKit V1 or Arduino Nano + SSD1306).
-                      </li>
-                      <li>
-                        <span className="font-mono text-cyan-400">2.</span> Enable Bluetooth on your Android phone and pair with <span className="font-mono text-slate-200">ESP32-MiniCast</span> or <span className="font-mono text-slate-200">HC-05</span>.
-                      </li>
-                      <li>
-                        <span className="font-mono text-cyan-400">3.</span> Select your controller in the ライダ connection dialog.
-                      </li>
-                      <li>
-                        <span className="font-mono text-cyan-400">4.</span> Connect via Bluetooth Classic SPP.
-                      </li>
-                      <li>
-                        <span className="font-mono text-cyan-400">5.</span> Control robotic eye expressions or cast text, photos, and pixel art.
-                      </li>
-                    </ol>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('settings')}
+                      className="flex min-h-[88px] flex-col justify-between rounded-[28px] border border-[#D0D0D0] bg-white p-5 text-left transition-colors duration-150 hover:border-[#0A0A0A] dark:border-[#262626] dark:bg-[#0A0A0A] dark:hover:border-white"
+                    >
+                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                        03
+                      </span>
+                      <span className="font-dot text-base text-[#0A0A0A] dark:text-white">SET</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('code')}
+                      className="flex min-h-[88px] flex-col justify-between rounded-[28px] border border-[#D0D0D0] bg-white p-5 text-left transition-colors duration-150 hover:border-[#0A0A0A] dark:border-[#262626] dark:bg-[#0A0A0A] dark:hover:border-white"
+                    >
+                      <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                        04
+                      </span>
+                      <span className="font-dot text-base text-[#0A0A0A] dark:text-white">APK</span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -614,6 +577,8 @@ export default function App() {
               {activeTab === 'eye' && (
                 <EyeControlPanel
                   selectedExpression={expression}
+                  gazeDirection={gazeDirection}
+                  isSleeping={!isAwake}
                   isIdleEnabled={isIdleEnabled}
                   settings={settings}
                   onSelectExpression={handleSelectExpression}
@@ -624,7 +589,7 @@ export default function App() {
                   onToggleIdle={() => {
                     const next = !isIdleEnabled;
                     setIsIdleEnabled(next);
-                    logPacket('TX', next ? 'EYE|IDLE' : 'EYE|IDLE_OFF');
+                    logPacket('TX', next ? 'EYE|IDLE' : 'CFG|IDLE|0');
                   }}
                   onUpdateSettings={handleUpdateSettings}
                 />
@@ -636,11 +601,10 @@ export default function App() {
                   transferProgress={transferProgress}
                   onSendStaticText={handleSendStaticText}
                   onSendScrollText={handleSendScrollText}
-                  onClearScreen={handleClearScreen}
                   onTransmitBitmap={handleTransmitBitmap}
-                  onStartAnimation={handleStartAnimation}
-                  onStopAnimation={handleStopAnimation}
-                  onRunExpressionStep={handleSelectExpression}
+                  onStartAnim={handleStartAnim}
+                  onStopAnim={handleStopAnim}
+                  onClearScreen={handleClearScreen}
                 />
               )}
 
@@ -649,6 +613,8 @@ export default function App() {
                   settings={settings}
                   showPixelGrid={showPixelGrid}
                   onTogglePixelGrid={() => setShowPixelGrid((v) => !v)}
+                  onRequestStatus={handleRequestStatus}
+                  onSyncAll={handleSyncAll}
                   onUpdateSettings={handleUpdateSettings}
                 />
               )}
@@ -659,10 +625,10 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Tab Bar (under 15% mobile viewport height) */}
+      {/* Mobile Bottom Navigation matching MiniCastNav.kt */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 border-t border-[#1E2534] bg-[#0B0E14]/95 backdrop-blur-md md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 border-t border-[#D0D0D0] bg-[#F2F2F2] dark:border-[#262626] dark:bg-black md:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -672,12 +638,12 @@ export default function App() {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-1 text-[10px] font-medium ${
-                active ? 'text-cyan-300' : 'text-slate-400'
+              className={`flex flex-col items-center justify-center gap-1 font-mono text-[10px] uppercase tracking-[0.08em] ${
+                active ? 'text-[#D71921]' : 'text-[#6E6E6E] dark:text-[#8C8C8C]'
               }`}
             >
-              <Icon className="h-5 w-5" />
-              <span className="truncate max-w-[64px]">{item.label.split(' ')[0]}</span>
+              <Icon className="h-4 w-4" />
+              <span>{item.label}</span>
             </button>
           );
         })}

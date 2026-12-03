@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -41,16 +40,15 @@ import androidx.navigation.compose.rememberNavController
 import com.minicast.app.bluetooth.BluetoothManager
 import com.minicast.app.bluetooth.BluetoothService
 import com.minicast.app.bluetooth.ConnectionState
+import com.minicast.app.bluetooth.EyeExpression
 import com.minicast.app.display.DisplayController
 import com.minicast.app.eye.ExpressionManager
 import com.minicast.app.eye.EyeController
-import com.minicast.app.eye.FaceButtonAction
 import com.minicast.app.settings.SettingsManager
-import com.minicast.app.ui.screens.FaceScreen
+import com.minicast.app.ui.screens.DisplayStudioScreen
+import com.minicast.app.ui.screens.EyeControlScreen
 import com.minicast.app.ui.screens.HomeScreen
-import com.minicast.app.ui.screens.ImageStudioScreen
 import com.minicast.app.ui.screens.SettingsScreen
-import com.minicast.app.ui.screens.TextScreen
 import com.minicast.app.ui.theme.LocalNothingPalette
 import com.minicast.app.ui.theme.MonoFontFamily
 import com.minicast.app.ui.theme.NothingRed
@@ -60,9 +58,8 @@ import kotlinx.coroutines.launch
 
 sealed class Route(val path: String, val label: String) {
     data object Home : Route("home", "HOME")
-    data object Face : Route("face", "FACE")
-    data object TextTab : Route("text", "TEXT")
-    data object ImageTab : Route("image", "IMAGE")
+    data object Eyes : Route("eyes", "EYES")
+    data object Studio : Route("studio", "STUDIO")
     data object Settings : Route("settings", "SET")
 }
 
@@ -84,10 +81,10 @@ fun MiniCastNav(
     val connectionState by btService.connectionState.collectAsState()
     val deviceStatus by btService.deviceStatus.collectAsState()
     val pairedDevices by btManager.pairedDevices.collectAsState()
-    val selectedFace by eyeController.selectedFace.collectAsState()
+    val selectedExpression by eyeController.selectedExpression.collectAsState()
     val gazeDirection by eyeController.gazeDirection.collectAsState()
     val isSleeping by eyeController.isSleeping.collectAsState()
-    val isTalking by eyeController.isTalking.collectAsState()
+    val isIdleEnabled by eyeController.isIdleEnabled.collectAsState()
     val blinkTrigger by eyeController.blinkTrigger.collectAsState()
     val settings by settingsManager.settings.collectAsState()
     val transferState by displayController.bitmapTransfer.transferState.collectAsState()
@@ -95,7 +92,7 @@ fun MiniCastNav(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
 
-    val routes = listOf(Route.Home, Route.Face, Route.TextTab, Route.ImageTab, Route.Settings)
+    val routes = listOf(Route.Home, Route.Eyes, Route.Studio, Route.Settings)
 
     Scaffold(
         containerColor = palette.background,
@@ -169,6 +166,10 @@ fun MiniCastNav(
                     connectionState = connectionState,
                     deviceStatus = deviceStatus,
                     pairedDevices = pairedDevices,
+                    selectedExpression = selectedExpression,
+                    isSleeping = isSleeping,
+                    blinkTrigger = blinkTrigger,
+                    animationSpeed = settings.animationSpeed,
                     canReconnect = btService.lastDevice != null,
                     onRefreshDevices = {
                         onRequestBluetoothPermissions()
@@ -177,45 +178,48 @@ fun MiniCastNav(
                     onConnect = { btService.connect(it) },
                     onReconnect = { btService.reconnect() },
                     onDisconnect = { btService.disconnect() },
+                    onQuickBlink = { scope.launch { eyeController.triggerBlink() } },
+                    onQuickHappy = { scope.launch { eyeController.selectExpression(EyeExpression.HAPPY) } },
+                    onQuickWake = { scope.launch { eyeController.triggerWake() } },
+                    onQuickSleep = { scope.launch { eyeController.triggerSleep() } },
                     onRequestStatus = { scope.launch { eyeController.requestStatus() } }
                 )
             }
-            composable(Route.Face.path) {
-                FaceScreen(
-                    buttons = expressionManager.gridButtons,
-                    selectedFace = selectedFace,
+            composable(Route.Eyes.path) {
+                EyeControlScreen(
+                    presets = expressionManager.allExpressions,
+                    selectedExpression = selectedExpression,
                     gazeDirection = gazeDirection,
                     isSleeping = isSleeping,
-                    isTalking = isTalking,
+                    isIdleEnabled = isIdleEnabled,
                     blinkTrigger = blinkTrigger,
                     animationSpeed = settings.animationSpeed,
-                    onAction = { action ->
+                    onSelectExpression = { expr -> scope.launch { eyeController.selectExpression(expr) } },
+                    onLookLeft = { scope.launch { eyeController.lookLeft() } },
+                    onLookCenter = { scope.launch { eyeController.lookCenter() } },
+                    onLookRight = { scope.launch { eyeController.lookRight() } },
+                    onBlink = { scope.launch { eyeController.triggerBlink() } },
+                    onWake = { scope.launch { eyeController.triggerWake() } },
+                    onSleep = { scope.launch { eyeController.triggerSleep() } },
+                    onToggleIdle = { scope.launch { eyeController.setIdleMode(!isIdleEnabled) } },
+                    onSpeedChanged = { spd ->
                         scope.launch {
-                            when (action) {
-                                FaceButtonAction.LOOK_LEFT -> eyeController.lookLeft()
-                                FaceButtonAction.LOOK_RIGHT -> eyeController.lookRight()
-                                FaceButtonAction.BLINK -> eyeController.triggerBlink()
-                                else -> expressionManager.gridButtons
-                                    .find { it.action == action }?.mood?.let { eyeController.selectFace(it) }
-                            }
+                            settingsManager.updateAndSync { it.copy(animationSpeed = spd) }
                         }
-                    },
-                    onToggleTalk = { scope.launch { eyeController.toggleTalk() } }
+                    }
                 )
             }
-            composable(Route.TextTab.path) {
-                TextScreen(
+            composable(Route.Studio.path) {
+                DisplayStudioScreen(
                     isConnected = connectionState is ConnectionState.Connected,
-                    onSendText = { txt -> scope.launch { displayController.sendStaticText(txt) } },
-                    onSendScroll = { txt -> scope.launch { displayController.sendScrollingText(txt) } },
-                    onClearScreen = { scope.launch { displayController.clearScreen() } }
-                )
-            }
-            composable(Route.ImageTab.path) {
-                ImageStudioScreen(
-                    isConnected = connectionState is ConnectionState.Connected,
+                    scrollSpeed = settings.scrollSpeed,
                     transferState = transferState,
-                    onSendBitmap = { bytes -> scope.launch { displayController.sendPackedBitmap(bytes) } }
+                    onSendText = { txt, align -> scope.launch { displayController.sendStaticText(txt, align) } },
+                    onSendScroll = { txt, spd -> scope.launch { displayController.sendScrollingText(txt, spd) } },
+                    onClearScreen = { scope.launch { displayController.clearScreen() } },
+                    onSendBitmap = { bytes -> scope.launch { displayController.sendPackedBitmap(bytes) } },
+                    onStartAnim = { anim -> scope.launch { displayController.startBuiltinAnimation(anim) } },
+                    onStopAnim = { scope.launch { displayController.stopBuiltinAnimation() } }
                 )
             }
             composable(Route.Settings.path) {
@@ -225,7 +229,6 @@ fun MiniCastNav(
                     onUpdateLocal = { transform -> settingsManager.updateLocal(transform) },
                     onUpdateAndSync = { transform -> scope.launch { settingsManager.updateAndSync(transform) } },
                     onSyncAll = { scope.launch { settingsManager.syncAllToDevice() } },
-                    onShowClock = { scope.launch { eyeController.showClock() } },
                     onRequestStatus = { scope.launch { eyeController.requestStatus() } }
                 )
             }
@@ -247,7 +250,7 @@ private fun NavLineIcon(route: Route, color: Color) {
                 drawCircle(color, r, Offset(w * 0.25f, h * 0.75f))
                 drawCircle(color, r, Offset(w * 0.75f, h * 0.75f))
             }
-            Route.Face -> {
+            Route.Eyes -> {
                 drawRoundRect(
                     color = color,
                     topLeft = Offset(1.dp.toPx(), 3.dp.toPx()),
@@ -258,11 +261,7 @@ private fun NavLineIcon(route: Route, color: Color) {
                 drawCircle(color, 1.5.dp.toPx(), Offset(w * 0.36f, h * 0.5f))
                 drawCircle(color, 1.5.dp.toPx(), Offset(w * 0.64f, h * 0.5f))
             }
-            Route.TextTab -> {
-                drawLine(color, Offset(2.dp.toPx(), h * 0.28f), Offset(w - 2.dp.toPx(), h * 0.28f), stroke.width, StrokeCap.Round)
-                drawLine(color, Offset(w * 0.5f, h * 0.28f), Offset(w * 0.5f, h * 0.78f), stroke.width, StrokeCap.Round)
-            }
-            Route.ImageTab -> {
+            Route.Studio -> {
                 drawRoundRect(
                     color = color,
                     topLeft = Offset(2.dp.toPx(), 2.dp.toPx()),

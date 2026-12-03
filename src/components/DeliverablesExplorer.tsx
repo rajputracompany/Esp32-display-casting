@@ -42,7 +42,6 @@ export const DeliverablesExplorer: React.FC = () => {
   const [copied, setCopied] = useState(false);
   const [imgFailed, setImgFailed] = useState(false);
 
-  // GitHub OAuth & Push state
   const [ghStatus, setGhStatus] = useState<GitHubStatusResponse | null>(null);
   const [ghError, setGhError] = useState<string | null>(null);
   const [repoName, setRepoName] = useState('Esp32-display-casting');
@@ -181,24 +180,26 @@ export const DeliverablesExplorer: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Board Target Selector */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#1E2534] bg-[#12161F] px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border border-[#D0D0D0] bg-white px-6 py-4 dark:border-[#262626] dark:bg-[#0A0A0A]">
         <div>
-          <h2 className="text-base font-semibold text-slate-100">Hardware Target Bundle</h2>
-          <p className="text-xs text-slate-400">
-            Switch between Original ESP32-WROOM-32 and Arduino Nano (ATmega328P + HC-05).
+          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+            DELIVERABLES
           </p>
+          <h2 className="mt-0.5 font-dot text-base text-[#0A0A0A] dark:text-white">
+            HARDWARE BUNDLE
+          </h2>
         </div>
 
-        <div className="flex items-center gap-1 rounded-xl border border-[#232B3D] bg-[#0B0E14] p-1">
+        <div className="flex items-center gap-1 rounded-full border border-[#D0D0D0] bg-[#F2F2F2] p-1 dark:border-[#262626] dark:bg-black">
           <button
             type="button"
             onClick={() => handleBoardSwitch('esp32')}
-            className={`min-h-[36px] rounded-lg px-4 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] rounded-full px-4 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors whitespace-nowrap ${
               targetBoard === 'esp32'
-                ? 'bg-[#171C28] text-cyan-300'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-[#0A0A0A] text-white dark:bg-white dark:text-black'
+                : 'text-[#6E6E6E] hover:text-[#0A0A0A] dark:text-[#8C8C8C] dark:hover:text-white'
             }`}
           >
             ESP32 MiniCast
@@ -206,115 +207,115 @@ export const DeliverablesExplorer: React.FC = () => {
           <button
             type="button"
             onClick={() => handleBoardSwitch('nano')}
-            className={`min-h-[36px] rounded-lg px-4 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`min-h-[38px] rounded-full px-4 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors whitespace-nowrap ${
               targetBoard === 'nano'
-                ? 'bg-[#171C28] text-cyan-300'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-[#0A0A0A] text-white dark:bg-white dark:text-black'
+                : 'text-[#6E6E6E] hover:text-[#0A0A0A] dark:text-[#8C8C8C] dark:hover:text-white'
             }`}
           >
-            Arduino Nano Cast
+            Nano Cast
           </button>
         </div>
       </div>
 
-      {/* Header & Download Actions */}
-      <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12">
-        <div className="flex flex-col justify-between rounded-2xl border border-[#1E2534] bg-[#12161F] p-6 lg:col-span-7">
+      {/* Download & Hardware Card */}
+      <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
+        <div className="flex flex-col justify-between rounded-[28px] border border-[#D0D0D0] bg-white p-6 dark:border-[#262626] dark:bg-[#0A0A0A] lg:col-span-7">
           <div>
-            <h2 className="text-xl font-semibold text-slate-100">
+            <h3 className="font-dot text-lg text-[#0A0A0A] dark:text-white">
+              {targetBoard === 'nano' ? 'ARDUINO NANO CAST' : 'ESP32 MINICAST'}
+            </h3>
+            <p className="mt-2 text-sm leading-relaxed text-[#6E6E6E] dark:text-[#8C8C8C]">
               {targetBoard === 'nano'
-                ? 'Arduino Nano Cast — ATmega328P + HC-05 + Android App'
-                : 'ESP32 MiniCast — ESP32-WROOM-32 + Android App'}
-            </h2>
-            <p className="mt-2 text-sm leading-relaxed text-slate-400">
-              {targetBoard === 'nano'
-                ? 'Zero-heap C-string firmware optimized for the Arduino Nano 2 KB SRAM (streams 128×64 image chunks directly into the SSD1306 display buffer over HC-05 SoftwareSerial), paired with the full Android Jetpack Compose app.'
-                : 'Every Kotlin Jetpack Compose file, Gradle build script, AndroidManifest, JUnit test, and matching ESP32-WROOM-32 BluetoothSerial firmware file is generated on disk and ready to download or push to GitHub.'}
+                ? 'Zero-heap C-string firmware optimized for Arduino Nano 2 KB SRAM over HC-05 SoftwareSerial, paired with the Android Jetpack Compose project.'
+                : 'Complete Kotlin Jetpack Compose Android Studio project with Nothing OS UI, Gradle build scripts, unit tests, and ESP32 BluetoothSerial firmware.'}
             </p>
             {data?.apkBuildStatus && (
-              <p className="mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-200">
-                <strong className="font-semibold">APK Build Note:</strong> {data.apkBuildStatus.reason}
+              <p className="mt-3 rounded-[18px] border border-[#D0D0D0] bg-[#F2F2F2] px-4 py-3 font-mono text-xs leading-relaxed text-[#0A0A0A] dark:border-[#262626] dark:bg-black dark:text-[#8C8C8C]">
+                {data.apkBuildStatus.reason}
               </p>
             )}
           </div>
 
-          <div className="mt-5 flex flex-wrap gap-3">
+          <div className="mt-5 flex flex-wrap gap-2.5">
             {targetBoard === 'nano' ? (
               <a
                 href="/api/download-bundle?target=nano"
-                className="flex min-h-[44px] items-center gap-2 rounded-xl bg-cyan-400 px-5 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-300 whitespace-nowrap"
+                className="flex min-h-[44px] items-center gap-2 rounded-full bg-[#D71921] px-5 font-mono text-xs uppercase tracking-[0.12em] text-white transition-opacity hover:opacity-90 whitespace-nowrap"
               >
                 <Download className="h-4 w-4" />
-                Download Arduino Nano Cast (.zip)
+                Download Zip
               </a>
             ) : (
               <>
                 <a
                   href="/api/download-bundle?target=all"
-                  className="flex min-h-[44px] items-center gap-2 rounded-xl bg-cyan-400 px-5 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-300 whitespace-nowrap"
+                  className="flex min-h-[44px] items-center gap-2 rounded-full bg-[#D71921] px-5 font-mono text-xs uppercase tracking-[0.12em] text-white transition-opacity hover:opacity-90 whitespace-nowrap"
                 >
                   <Download className="h-4 w-4" />
-                  Download Complete Bundle (.zip)
+                  Full Bundle
                 </a>
                 <a
                   href="/api/download-bundle?target=android"
-                  className="flex min-h-[44px] items-center gap-2 rounded-xl border border-[#232B3D] bg-[#0D1119] px-4 py-2 text-sm font-medium text-slate-200 transition-colors hover:border-cyan-400/50 whitespace-nowrap"
+                  className="flex min-h-[44px] items-center gap-2 rounded-full border border-[#D0D0D0] px-4 font-mono text-xs uppercase tracking-[0.12em] text-[#0A0A0A] transition-colors hover:border-[#0A0A0A] dark:border-[#262626] dark:text-white dark:hover:border-white whitespace-nowrap"
                 >
-                  <Smartphone className="h-4 w-4 text-cyan-400" />
-                  Android Studio Only
+                  <Smartphone className="h-4 w-4" />
+                  Android App
                 </a>
                 <a
                   href="/api/download-bundle?target=firmware"
-                  className="flex min-h-[44px] items-center gap-2 rounded-xl border border-[#232B3D] bg-[#0D1119] px-4 py-2 text-sm font-medium text-slate-200 transition-colors hover:border-cyan-400/50 whitespace-nowrap"
+                  className="flex min-h-[44px] items-center gap-2 rounded-full border border-[#D0D0D0] px-4 font-mono text-xs uppercase tracking-[0.12em] text-[#0A0A0A] transition-colors hover:border-[#0A0A0A] dark:border-[#262626] dark:text-white dark:hover:border-white whitespace-nowrap"
                 >
-                  <Cpu className="h-4 w-4 text-cyan-400" />
-                  ESP32 Firmware Only
+                  <Cpu className="h-4 w-4" />
+                  Firmware
                 </a>
               </>
             )}
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-[#1E2534] bg-[#12161F] lg:col-span-5">
+        <div className="overflow-hidden rounded-[28px] border border-[#D0D0D0] bg-white dark:border-[#262626] dark:bg-[#0A0A0A] lg:col-span-5">
           {!imgFailed ? (
             <img
               src="/src/assets/images/minicast_hardware_setup_1794766714350.jpg"
-              alt="Microcontroller wired to 1-inch SSD1306 128x64 OLED display"
+              alt="Microcontroller wired to 128x64 OLED display"
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
-              className="h-full w-full object-cover"
+              className="h-full w-full object-cover grayscale"
             />
           ) : (
-            <div className="flex h-full min-h-[220px] flex-col items-center justify-center bg-[#0D1119] p-6 text-center">
-              <Cpu className="h-8 w-8 text-cyan-400" />
-              <p className="mt-2 text-sm font-medium text-slate-200">
-                {targetBoard === 'nano' ? 'Arduino Nano + HC-05 + SSD1306' : 'ESP32 DevKit V1 + SSD1306 OLED'}
+            <div className="flex h-full min-h-[220px] flex-col items-center justify-center bg-[#F2F2F2] p-6 text-center dark:bg-black">
+              <Cpu className="h-7 w-7 text-[#0A0A0A] dark:text-white" />
+              <p className="mt-2 font-mono text-xs uppercase tracking-[0.12em] text-[#0A0A0A] dark:text-white">
+                {targetBoard === 'nano' ? 'Arduino Nano + SSD1306' : 'ESP32 + SSD1306'}
               </p>
-              <p className="mt-1 font-mono text-xs text-slate-400">
-                {targetBoard === 'nano' ? 'SDA A4 · SCL A5 · BT D10/D11' : 'SDA GPIO 21 · SCL GPIO 22 · 18650 Cell'}
+              <p className="mt-1 font-mono text-[11px] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                {targetBoard === 'nano' ? 'SDA A4 · SCL A5 · D10/D11' : 'SDA 21 · SCL 22 · 0x3C'}
               </p>
             </div>
           )}
         </div>
       </div>
 
-      {/* Connect to GitHub & Push Repository + Cloud APK Build */}
-      <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] p-5 space-y-4">
+      {/* GitHub Push */}
+      <div className="rounded-[28px] border border-[#D0D0D0] bg-white p-6 dark:border-[#262626] dark:bg-[#0A0A0A] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-semibold text-slate-100">GitHub Repository & Automated APK Release</h3>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Push <strong>{targetBoard === 'nano' ? 'Arduino-nano-cast' : 'Esp32-display-casting'}</strong> with GitHub Actions to auto-compile and publish the APK to GitHub Releases.
+            <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+              GITHUB ACTIONS
             </p>
+            <h3 className="mt-0.5 font-dot text-base text-[#0A0A0A] dark:text-white">
+              CLOUD APK BUILD
+            </h3>
           </div>
 
           {ghStatus?.connected && ghStatus.user ? (
             <div className="flex items-center gap-3">
-              <span className="font-mono text-xs text-cyan-300">@{ghStatus.user.login}</span>
+              <span className="font-mono text-xs text-[#0A0A0A] dark:text-white">@{ghStatus.user.login}</span>
               <button
                 type="button"
                 onClick={handleDisconnectGitHub}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#232B3D] bg-[#0D1119] px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-500"
+                className="flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#D0D0D0] px-4 font-mono text-[11px] uppercase tracking-[0.1em] text-[#0A0A0A] hover:border-[#0A0A0A] dark:border-[#262626] dark:text-white dark:hover:border-white"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Disconnect
@@ -324,75 +325,69 @@ export const DeliverablesExplorer: React.FC = () => {
             <button
               type="button"
               onClick={handleConnectGitHub}
-              className="flex min-h-[42px] items-center gap-2 rounded-xl bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-300 whitespace-nowrap"
+              className="flex min-h-[44px] items-center gap-2 rounded-full border border-[#0A0A0A] px-4 font-mono text-xs uppercase tracking-[0.12em] text-[#0A0A0A] transition-colors hover:bg-[#0A0A0A] hover:text-white dark:border-white dark:text-white dark:hover:bg-white dark:hover:text-black whitespace-nowrap"
             >
               <GitBranch className="h-4 w-4" />
-              Connect to GitHub
+              Connect GitHub
             </button>
           )}
         </div>
 
         {ghError && (
-          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+          <div className="rounded-[18px] border border-[#D71921] px-4 py-3 font-mono text-xs text-[#D71921]">
             {ghError}
           </div>
         )}
 
         {!ghStatus?.configured && (
-          <div className="rounded-xl border border-[#1E2534] bg-[#0D1119] p-4 text-xs leading-relaxed text-slate-400 space-y-1.5">
-            <p className="font-medium text-slate-200">GitHub OAuth App Setup (AI Studio Secrets)</p>
-            <p>
-              1. Create an OAuth App in GitHub Developer Settings with callback URL:{' '}
-              <span className="font-mono text-cyan-300">{ghStatus?.callbackUrl || 'Loading...'}</span>
-            </p>
-            <p>
-              2. Add <span className="font-mono text-slate-200">GITHUB_CLIENT_ID</span> and{' '}
-              <span className="font-mono text-slate-200">GITHUB_CLIENT_SECRET</span> in AI Studio Secrets, then click{' '}
-              <strong className="text-slate-200">Connect to GitHub</strong>.
-            </p>
+          <div className="rounded-[18px] border border-[#D0D0D0] bg-[#F2F2F2] p-4 font-mono text-xs leading-relaxed text-[#6E6E6E] dark:border-[#262626] dark:bg-black dark:text-[#8C8C8C] space-y-1">
+            <p className="text-[#0A0A0A] dark:text-white">CALLBACK: {ghStatus?.callbackUrl || '...'}</p>
+            <p>SET GITHUB_CLIENT_ID AND GITHUB_CLIENT_SECRET IN SECRETS TO ENABLE PUSH.</p>
           </div>
         )}
 
         {ghStatus?.connected && (
-          <div className="flex flex-wrap items-end gap-3 border-t border-[#1E2534] pt-4">
+          <div className="flex flex-wrap items-end gap-3 border-t border-[#D0D0D0] pt-4 dark:border-[#262626]">
             <div className="min-w-[200px] flex-1">
-              <label htmlFor="gh-repo-name" className="block text-xs font-medium text-slate-300">
-                Repository Name
+              <label
+                htmlFor="gh-repo-name"
+                className="block font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]"
+              >
+                REPOSITORY
               </label>
               <input
                 id="gh-repo-name"
                 type="text"
                 value={repoName}
                 onChange={(e) => setRepoName(e.target.value)}
-                className="mt-1.5 w-full rounded-xl border border-[#232B3D] bg-[#0B0E14] px-3.5 py-2 text-sm text-slate-100 focus:border-cyan-400 focus:outline-none"
+                className="mt-1.5 w-full rounded-full border border-[#D0D0D0] bg-[#F2F2F2] px-4 py-2 font-mono text-sm text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none dark:border-[#262626] dark:bg-black dark:text-white dark:focus:border-white"
               />
             </div>
 
-            <label className="flex min-h-[40px] cursor-pointer items-center gap-2 rounded-xl border border-[#232B3D] bg-[#0D1119] px-3.5 text-xs text-slate-300">
+            <label className="flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border border-[#D0D0D0] px-4 font-mono text-xs dark:border-[#262626]">
               <input
                 type="checkbox"
                 checked={isPrivateRepo}
                 onChange={(e) => setIsPrivateRepo(e.target.checked)}
-                className="accent-cyan-400"
               />
-              Private Repository
+              Private
             </label>
 
             <button
               type="button"
               disabled={isPushing || !repoName.trim()}
               onClick={handlePushToGitHub}
-              className="flex min-h-[42px] items-center gap-2 rounded-xl bg-cyan-400 px-5 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-cyan-300 disabled:opacity-60 whitespace-nowrap"
+              className="flex min-h-[42px] items-center gap-2 rounded-full bg-[#D71921] px-5 font-mono text-xs uppercase tracking-[0.12em] text-white transition-opacity hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
             >
               {isPushing ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Pushing Files...
+                  Pushing...
                 </>
               ) : (
                 <>
                   <GitBranch className="h-4 w-4" />
-                  Push {targetBoard === 'nano' ? 'Arduino Nano Cast' : 'ESP32 MiniCast'}
+                  Push Repo
                 </>
               )}
             </button>
@@ -400,131 +395,35 @@ export const DeliverablesExplorer: React.FC = () => {
         )}
 
         {pushResult && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-200">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[18px] border border-[#0A0A0A] px-4 py-3 font-mono text-xs dark:border-white">
             <span>
-              Pushed <strong>{pushResult.filesCount}</strong> files to{' '}
-              <span className="font-mono">{pushResult.fullName}</span> ({pushResult.commitSha.slice(0, 7)})
+              PUSHED {pushResult.filesCount} FILES · {pushResult.fullName}
             </span>
             <div className="flex items-center gap-4">
               <a
                 href={pushResult.repoUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-emerald-300 hover:underline"
+                className="inline-flex items-center gap-1 underline-offset-4 hover:underline"
               >
-                Open Repo <ExternalLink className="h-3.5 w-3.5" />
+                Repo <ExternalLink className="h-3.5 w-3.5" />
               </a>
               <a
                 href={pushResult.releasesUrl || pushResult.actionsUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:underline"
+                className="inline-flex items-center gap-1 text-[#D71921] underline-offset-4 hover:underline"
               >
-                Releases / APK <ExternalLink className="h-3.5 w-3.5" />
+                APK Release <ExternalLink className="h-3.5 w-3.5" />
               </a>
             </div>
           </div>
         )}
       </div>
 
-      {/* Hardware Wiring Quick Table */}
-      <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] p-5">
-        <h3 className="text-base font-semibold text-slate-100">
-          {targetBoard === 'nano' ? 'Arduino Nano + HC-05 Wiring & Flash Commands' : 'ESP32-WROOM-32 Wiring & Build Commands'}
-        </h3>
-        <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <div className="overflow-x-auto">
-            {targetBoard === 'nano' ? (
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#1E2534] text-slate-400">
-                    <th className="py-2 pr-4 font-medium">Module Pin</th>
-                    <th className="py-2 pr-4 font-medium">Arduino Nano</th>
-                    <th className="py-2 font-medium">Role</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1E2534]/60 font-mono tabular-nums text-slate-200">
-                  <tr>
-                    <td className="py-2 pr-4">OLED SDA</td>
-                    <td className="py-2 pr-4 text-cyan-300">A4</td>
-                    <td className="py-2 font-sans text-slate-400">I2C Data (0x3C)</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 pr-4">OLED SCL</td>
-                    <td className="py-2 pr-4 text-cyan-300">A5</td>
-                    <td className="py-2 font-sans text-slate-400">I2C Clock</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 pr-4">HC-05 TXD</td>
-                    <td className="py-2 pr-4 text-cyan-300">D10</td>
-                    <td className="py-2 font-sans text-slate-400">SoftwareSerial RX (9600)</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 pr-4">HC-05 RXD</td>
-                    <td className="py-2 pr-4 text-cyan-300">D11 (1k/2k div)</td>
-                    <td className="py-2 font-sans text-slate-400">SoftwareSerial TX → 3.3V</td>
-                  </tr>
-                </tbody>
-              </table>
-            ) : (
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[#1E2534] text-slate-400">
-                    <th className="py-2 pr-4 font-medium">SSD1306 Pin</th>
-                    <th className="py-2 pr-4 font-medium">ESP32-WROOM-32</th>
-                    <th className="py-2 font-medium">Role</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#1E2534]/60 font-mono tabular-nums text-slate-200">
-                  <tr>
-                    <td className="py-2 pr-4">VCC</td>
-                    <td className="py-2 pr-4 text-cyan-300">3V3</td>
-                    <td className="py-2 font-sans text-slate-400">3.3V Regulated Power</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 pr-4">GND</td>
-                    <td className="py-2 pr-4 text-cyan-300">GND</td>
-                    <td className="py-2 font-sans text-slate-400">Common Ground</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 pr-4">SDA</td>
-                    <td className="py-2 pr-4 text-cyan-300">GPIO 21</td>
-                    <td className="py-2 font-sans text-slate-400">I2C Data (0x3C)</td>
-                  </tr>
-                  <tr>
-                    <td className="py-2 pr-4">SCL</td>
-                    <td className="py-2 pr-4 text-cyan-300">GPIO 22</td>
-                    <td className="py-2 font-sans text-slate-400">I2C Clock</td>
-                  </tr>
-                </tbody>
-              </table>
-            )}
-          </div>
-
-          <div className="space-y-2 rounded-xl border border-[#1E2534] bg-[#0B0E14] p-4 font-mono text-xs text-slate-300">
-            <p className="text-slate-400"># Build Android Debug APK locally</p>
-            <p className="text-cyan-300">
-              {targetBoard === 'nano'
-                ? 'cd android-app && ./gradlew assembleDebug'
-                : 'cd android-project/ESP32MiniCast && ./gradlew assembleDebug'}
-            </p>
-            <p className="pt-2 text-slate-400">
-              {targetBoard === 'nano'
-                ? '# Flash Arduino Nano (ATmega328P) via PlatformIO'
-                : '# Flash ESP32-WROOM-32 via PlatformIO'}
-            </p>
-            <p className="text-cyan-300">
-              {targetBoard === 'nano'
-                ? 'cd arduino-nano-cast/firmware && pio run -t upload'
-                : 'cd esp32-firmware && pio run -t upload'}
-            </p>
-          </div>
-        </div>
-      </div>
-
       {/* File Browser & Code Viewer */}
-      <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E2534] px-5 py-3.5">
+      <div className="overflow-hidden rounded-[28px] border border-[#D0D0D0] bg-white dark:border-[#262626] dark:bg-[#0A0A0A]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D0D0D0] px-5 py-3.5 dark:border-[#262626]">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -532,13 +431,13 @@ export const DeliverablesExplorer: React.FC = () => {
                 setScope('android');
                 if (data?.androidFiles[0]) setSelectedPath(data.androidFiles[0].relativePath);
               }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors ${
                 scope === 'android'
-                  ? 'bg-cyan-400/15 text-cyan-300'
-                  : 'text-slate-400 hover:text-slate-100'
+                  ? 'bg-[#0A0A0A] text-white dark:bg-white dark:text-black'
+                  : 'text-[#6E6E6E] hover:text-[#0A0A0A] dark:text-[#8C8C8C] dark:hover:text-white'
               }`}
             >
-              Android Studio ({data?.androidFiles.length ?? 0} files)
+              Android ({data?.androidFiles.length ?? 0})
             </button>
             <button
               type="button"
@@ -546,13 +445,13 @@ export const DeliverablesExplorer: React.FC = () => {
                 setScope('firmware');
                 if (data?.firmwareFiles[0]) setSelectedPath(data.firmwareFiles[0].relativePath);
               }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors ${
                 scope === 'firmware'
-                  ? 'bg-cyan-400/15 text-cyan-300'
-                  : 'text-slate-400 hover:text-slate-100'
+                  ? 'bg-[#0A0A0A] text-white dark:bg-white dark:text-black'
+                  : 'text-[#6E6E6E] hover:text-[#0A0A0A] dark:text-[#8C8C8C] dark:hover:text-white'
               }`}
             >
-              ESP32 Firmware ({data?.firmwareFiles.length ?? 0} files)
+              ESP32 ({data?.firmwareFiles.length ?? 0})
             </button>
             <button
               type="button"
@@ -560,13 +459,13 @@ export const DeliverablesExplorer: React.FC = () => {
                 setScope('nano');
                 if (data?.nanoFiles[0]) setSelectedPath(data.nanoFiles[0].relativePath);
               }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-full px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.1em] transition-colors ${
                 scope === 'nano'
-                  ? 'bg-cyan-400/15 text-cyan-300'
-                  : 'text-slate-400 hover:text-slate-100'
+                  ? 'bg-[#0A0A0A] text-white dark:bg-white dark:text-black'
+                  : 'text-[#6E6E6E] hover:text-[#0A0A0A] dark:text-[#8C8C8C] dark:hover:text-white'
               }`}
             >
-              Arduino Nano Firmware ({data?.nanoFiles.length ?? 0} files)
+              Nano ({data?.nanoFiles.length ?? 0})
             </button>
           </div>
 
@@ -574,24 +473,28 @@ export const DeliverablesExplorer: React.FC = () => {
             <button
               type="button"
               onClick={handleCopy}
-              className="flex items-center gap-1.5 rounded-lg border border-[#232B3D] bg-[#0D1119] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-cyan-400/50"
+              className="flex items-center gap-1.5 rounded-full border border-[#D0D0D0] px-3.5 py-1.5 font-mono text-[11px] uppercase tracking-[0.1em] text-[#0A0A0A] hover:border-[#0A0A0A] dark:border-[#262626] dark:text-white dark:hover:border-white"
             >
-              {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? 'Copied' : 'Copy File'}
+              {copied ? <Check className="h-3.5 w-3.5 text-[#D71921]" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Copied' : 'Copy'}
             </button>
           )}
         </div>
 
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-400">Loading project deliverables...</div>
+          <div className="p-8 text-center font-mono text-xs uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+            LOADING SOURCE...
+          </div>
         ) : error ? (
-          <div className="p-8 text-center text-sm text-rose-400">Failed to load deliverables: {error}</div>
+          <div className="p-8 text-center font-mono text-xs text-[#D71921]">
+            ERROR: {error}
+          </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12">
-            <div className="max-h-[520px] overflow-y-auto border-b border-[#1E2534] bg-[#0D1119] p-3 lg:col-span-4 lg:border-b-0 lg:border-r">
-              <div className="mb-2 flex items-center gap-2 px-2 text-xs font-medium text-slate-400">
+            <div className="max-h-[480px] overflow-y-auto border-b border-[#D0D0D0] bg-[#F2F2F2] p-3 dark:border-[#262626] dark:bg-black lg:col-span-4 lg:border-b-0 lg:border-r">
+              <div className="mb-2 flex items-center gap-2 px-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
                 <FolderTree className="h-3.5 w-3.5" />
-                Project Explorer
+                FILES
               </div>
               <div className="space-y-0.5">
                 {currentList.map((file) => {
@@ -601,17 +504,17 @@ export const DeliverablesExplorer: React.FC = () => {
                       key={file.relativePath}
                       type="button"
                       onClick={() => setSelectedPath(file.relativePath)}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
+                      className={`flex w-full items-center justify-between gap-2 rounded-full px-3 py-1.5 text-left text-xs transition-colors ${
                         isSel
-                          ? 'bg-cyan-400/15 font-medium text-cyan-300'
-                          : 'text-slate-300 hover:bg-slate-800/60'
+                          ? 'bg-[#0A0A0A] text-white dark:bg-white dark:text-black'
+                          : 'text-[#0A0A0A] hover:bg-[#D0D0D0]/40 dark:text-[#8C8C8C] dark:hover:bg-[#262626]/40'
                       }`}
                     >
                       <span className="flex min-w-0 items-center gap-2">
                         <FileCode2 className="h-3.5 w-3.5 shrink-0 opacity-70" />
                         <span className="truncate font-mono text-[11px]">{file.relativePath}</span>
                       </span>
-                      <span className="shrink-0 font-mono text-[10px] text-slate-500 tabular-nums">
+                      <span className="shrink-0 font-mono text-[10px] opacity-60 tabular-nums">
                         {(file.sizeBytes / 1024).toFixed(1)}K
                       </span>
                     </button>
@@ -620,13 +523,13 @@ export const DeliverablesExplorer: React.FC = () => {
               </div>
             </div>
 
-            <div className="max-h-[520px] overflow-auto bg-[#080B10] p-4 lg:col-span-8">
+            <div className="max-h-[480px] overflow-auto bg-[#F2F2F2] p-4 dark:bg-black lg:col-span-8">
               {activeFile ? (
-                <pre className="font-mono text-xs leading-relaxed text-slate-200">
+                <pre className="font-mono text-xs leading-relaxed text-[#0A0A0A] dark:text-white">
                   <code>{activeFile.content}</code>
                 </pre>
               ) : (
-                <p className="text-xs text-slate-400">Select a file to inspect its source code.</p>
+                <p className="font-mono text-xs text-[#6E6E6E] dark:text-[#8C8C8C]">Select a file.</p>
               )}
             </div>
           </div>

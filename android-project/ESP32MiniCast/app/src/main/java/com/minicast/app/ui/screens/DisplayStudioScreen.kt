@@ -31,6 +31,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -57,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minicast.app.bluetooth.BluetoothProtocol
+import com.minicast.app.bluetooth.TextAlignment
 import com.minicast.app.display.ImageConverter
 import com.minicast.app.display.TransferState
 import com.minicast.app.ui.components.DotGridLoader
@@ -69,14 +72,20 @@ import com.minicast.app.ui.theme.NothingTokens
 import com.minicast.app.ui.theme.rememberHapticTick
 
 @Composable
-fun ImageStudioScreen(
+fun DisplayStudioScreen(
     isConnected: Boolean,
+    scrollSpeed: Int,
     transferState: TransferState,
-    onSendBitmap: (ByteArray) -> Unit
+    onSendText: (String, TextAlignment) -> Unit,
+    onSendScroll: (String, Int) -> Unit,
+    onClearScreen: () -> Unit,
+    onSendBitmap: (ByteArray) -> Unit,
+    onStartAnim: (String) -> Unit,
+    onStopAnim: () -> Unit
 ) {
     val palette = LocalNothingPalette.current
     val tick = rememberHapticTick()
-    var selectedMode by remember { mutableIntStateOf(0) } // 0 = Image, 1 = Pixel Art
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=TEXT, 1=IMAGE, 2=PIXEL, 3=ANIM
 
     Column(
         modifier = Modifier
@@ -92,11 +101,14 @@ fun ImageStudioScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            NothingMicroLabel("128X64 CANVAS")
-            NothingMicroLabel(if (isConnected) "READY" else "OFFLINE", color = if (isConnected) palette.textPrimary else NothingRed)
+            NothingMicroLabel("DISPLAY STUDIO")
+            NothingMicroLabel(
+                text = if (isConnected) "ONLINE" else "OFFLINE",
+                color = if (isConnected) palette.textPrimary else NothingRed
+            )
         }
 
-        // Pill toggle between Image and Pixel Art
+        // Monochrome Pill Switcher
         Surface(
             shape = RoundedCornerShape(NothingTokens.PillRadius),
             color = palette.surface,
@@ -104,15 +116,15 @@ fun ImageStudioScreen(
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(modifier = Modifier.padding(4.dp)) {
-                listOf("IMAGE", "PIXEL ART").forEachIndexed { idx, label ->
-                    val active = selectedMode == idx
+                listOf("TEXT", "IMAGE", "PIXEL", "ANIM").forEachIndexed { idx, label ->
+                    val active = selectedTab == idx
                     Surface(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(NothingTokens.PillRadius))
                             .clickable {
                                 tick()
-                                selectedMode = idx
+                                selectedTab = idx
                             },
                         shape = RoundedCornerShape(NothingTokens.PillRadius),
                         color = if (active) palette.textPrimary else Color.Transparent,
@@ -125,8 +137,8 @@ fun ImageStudioScreen(
                             Text(
                                 text = label,
                                 fontFamily = MonoFontFamily,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.6.sp,
+                                fontSize = 10.sp,
+                                letterSpacing = 1.4.sp,
                                 color = if (active) palette.background else palette.textMuted
                             )
                         }
@@ -135,10 +147,143 @@ fun ImageStudioScreen(
             }
         }
 
-        if (selectedMode == 0) {
-            ImageConverterCard(transferState = transferState, onSendBitmap = onSendBitmap)
-        } else {
-            PixelArtCard(transferState = transferState, onSendBitmap = onSendBitmap)
+        when (selectedTab) {
+            0 -> TextStudioCard(isConnected, scrollSpeed, onSendText, onSendScroll, onClearScreen)
+            1 -> ImageConverterCard(transferState, onSendBitmap)
+            2 -> PixelArtCard(transferState, onSendBitmap)
+            else -> BuiltinAnimCard(onStartAnim, onStopAnim)
+        }
+    }
+}
+
+@Composable
+private fun TextStudioCard(
+    isConnected: Boolean,
+    scrollSpeed: Int,
+    onSendText: (String, TextAlignment) -> Unit,
+    onSendScroll: (String, Int) -> Unit,
+    onClearScreen: () -> Unit
+) {
+    val palette = LocalNothingPalette.current
+    val tick = rememberHapticTick()
+    var message by remember { mutableStateOf("MINICAST READY") }
+    var align by remember { mutableStateOf(TextAlignment.CENTER) }
+    var scrollMode by remember { mutableStateOf(false) }
+    var feedback by remember { mutableStateOf<String?>(null) }
+
+    NothingWidgetCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NothingMicroLabel("OLED TEXT")
+            OutlinedButton(
+                onClick = {
+                    tick()
+                    onClearScreen()
+                    feedback = if (isConnected) "CLEARED" else "OFFLINE"
+                },
+                shape = RoundedCornerShape(NothingTokens.PillRadius),
+                border = BorderStroke(NothingTokens.BorderWidth, palette.border),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                NothingMicroLabel("CLEAR", color = palette.textPrimary)
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        OutlinedTextField(
+            value = message,
+            onValueChange = {
+                message = it
+                feedback = null
+            },
+            placeholder = { Text("TYPE MESSAGE", color = palette.textMuted) },
+            maxLines = 3,
+            shape = RoundedCornerShape(24.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = palette.textPrimary,
+                unfocusedBorderColor = palette.border,
+                focusedTextColor = palette.textPrimary,
+                unfocusedTextColor = palette.textPrimary,
+                cursorColor = NothingRed
+            ),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(14.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextAlignment.entries.forEach { entry ->
+                val active = align == entry && !scrollMode
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(NothingTokens.PillRadius))
+                        .clickable {
+                            tick()
+                            align = entry
+                        },
+                    shape = RoundedCornerShape(NothingTokens.PillRadius),
+                    color = if (active) palette.textPrimary else palette.surface,
+                    border = BorderStroke(NothingTokens.BorderWidth, if (active) palette.textPrimary else palette.border),
+                    shadowElevation = 0.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        NothingMicroLabel(entry.name, color = if (active) palette.background else palette.textPrimary)
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NothingMicroLabel("SCROLL MODE", color = palette.textPrimary)
+            Switch(
+                checked = scrollMode,
+                onCheckedChange = {
+                    tick()
+                    scrollMode = it
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = palette.onAccent,
+                    checkedTrackColor = NothingRed
+                )
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = {
+                tick()
+                if (!isConnected) {
+                    feedback = "CONNECT FIRST"
+                } else if (scrollMode) {
+                    onSendScroll(message, scrollSpeed)
+                    feedback = "SCROLL SENT"
+                } else {
+                    onSendText(message, align)
+                    feedback = "TEXT SENT"
+                }
+            },
+            shape = RoundedCornerShape(NothingTokens.PillRadius),
+            colors = ButtonDefaults.buttonColors(containerColor = NothingRed, contentColor = palette.onAccent),
+            elevation = null,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+        ) {
+            NothingMicroLabel(if (scrollMode) "SCROLL" else "SEND", color = palette.onAccent)
+        }
+
+        feedback?.let {
+            Spacer(Modifier.height(12.dp))
+            NothingMicroLabel(it, color = if (isConnected) palette.textPrimary else NothingRed)
         }
     }
 }
@@ -156,6 +301,7 @@ private fun ImageConverterCard(
     var threshold by remember { mutableIntStateOf(128) }
     var contrast by remember { mutableStateOf(1.1f) }
     var dither by remember { mutableStateOf(true) }
+    var invert by remember { mutableStateOf(false) }
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let {
@@ -172,7 +318,7 @@ private fun ImageConverterCard(
     }
 
     NothingWidgetCard(modifier = Modifier.fillMaxWidth()) {
-        NothingMicroLabel("1-BIT DITHER")
+        NothingMicroLabel("1-BIT IMAGE")
         Spacer(Modifier.height(12.dp))
 
         OutlinedButton(
@@ -201,8 +347,8 @@ private fun ImageConverterCard(
             }
         } else {
             val bmp = sourceBitmap!!
-            val converted = remember(bmp, threshold, contrast, dither) {
-                ImageConverter.convertToOled1Bit(bmp, threshold = threshold, contrast = contrast, dither = dither)
+            val converted = remember(bmp, threshold, contrast, invert, dither) {
+                ImageConverter.convertToOled1Bit(bmp, threshold = threshold, contrast = contrast, invert = invert, dither = dither)
             }
             Spacer(Modifier.height(14.dp))
             Image(
@@ -239,17 +385,30 @@ private fun ImageConverterCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                NothingMicroLabel("DITHERING", color = palette.textPrimary)
+                NothingMicroLabel("DITHER", color = palette.textPrimary)
                 Switch(
                     checked = dither,
                     onCheckedChange = {
                         tick()
                         dither = it
                     },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = palette.onAccent,
-                        checkedTrackColor = NothingRed
-                    )
+                    colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = NothingRed)
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NothingMicroLabel("INVERT", color = palette.textPrimary)
+                Switch(
+                    checked = invert,
+                    onCheckedChange = {
+                        tick()
+                        invert = it
+                    },
+                    colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = NothingRed)
                 )
             }
 
@@ -269,7 +428,7 @@ private fun ImageConverterCard(
                     .fillMaxWidth()
                     .height(50.dp)
             ) {
-                NothingMicroLabel("CAST IMAGE", color = palette.onAccent)
+                NothingMicroLabel("CAST", color = palette.onAccent)
             }
         }
     }
@@ -288,7 +447,7 @@ private fun PixelArtCard(
     var eraseMode by remember { mutableStateOf(false) }
 
     NothingWidgetCard(modifier = Modifier.fillMaxWidth()) {
-        NothingMicroLabel("PIXEL EDITOR")
+        NothingMicroLabel("PIXEL ART")
         Spacer(Modifier.height(12.dp))
 
         Box(
@@ -335,7 +494,7 @@ private fun PixelArtCard(
         }
 
         Spacer(Modifier.height(14.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
                     tick()
@@ -344,12 +503,27 @@ private fun PixelArtCard(
                 shape = RoundedCornerShape(NothingTokens.PillRadius),
                 border = BorderStroke(NothingTokens.BorderWidth, if (eraseMode) NothingRed else palette.border),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.textPrimary),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(46.dp)
+                    .height(44.dp)
             ) {
                 NothingMicroLabel(if (eraseMode) "ERASE" else "DRAW", color = if (eraseMode) NothingRed else palette.textPrimary)
+            }
+            OutlinedButton(
+                onClick = {
+                    tick()
+                    grid = BooleanArray(grid.size) { !grid[it] }
+                },
+                shape = RoundedCornerShape(NothingTokens.PillRadius),
+                border = BorderStroke(NothingTokens.BorderWidth, palette.border),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.textPrimary),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+            ) {
+                NothingMicroLabel("INVERT", color = palette.textPrimary)
             }
             OutlinedButton(
                 onClick = {
@@ -359,10 +533,10 @@ private fun PixelArtCard(
                 shape = RoundedCornerShape(NothingTokens.PillRadius),
                 border = BorderStroke(NothingTokens.BorderWidth, palette.border),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.textPrimary),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(46.dp)
+                    .height(44.dp)
             ) {
                 NothingMicroLabel("CLEAR", color = palette.textPrimary)
             }
@@ -384,7 +558,67 @@ private fun PixelArtCard(
                 .fillMaxWidth()
                 .height(50.dp)
         ) {
-            NothingMicroLabel("CAST ART", color = palette.onAccent)
+            NothingMicroLabel("CAST", color = palette.onAccent)
+        }
+    }
+}
+
+@Composable
+private fun BuiltinAnimCard(
+    onStartAnim: (String) -> Unit,
+    onStopAnim: () -> Unit
+) {
+    val palette = LocalNothingPalette.current
+    val tick = rememberHapticTick()
+    val anims = listOf(
+        "ORB" to "ORBIT",
+        "HEARTBEAT" to "PULSE",
+        "AUDIO_BARS" to "BARS",
+        "STARFIELD" to "STARS"
+    )
+
+    NothingWidgetCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NothingMicroLabel("ANIMATIONS")
+            OutlinedButton(
+                onClick = {
+                    tick()
+                    onStopAnim()
+                },
+                shape = RoundedCornerShape(NothingTokens.PillRadius),
+                border = BorderStroke(NothingTokens.BorderWidth, palette.border),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                NothingMicroLabel("STOP", color = palette.textPrimary)
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            anims.chunked(2).forEach { pair ->
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { (cmd, label) ->
+                        OutlinedButton(
+                            onClick = {
+                                tick()
+                                onStartAnim(cmd)
+                            },
+                            shape = RoundedCornerShape(NothingTokens.PillRadius),
+                            border = BorderStroke(NothingTokens.BorderWidth, palette.border),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.textPrimary),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                        ) {
+                            NothingMicroLabel(label, color = palette.textPrimary)
+                        }
+                    }
+                }
+            }
         }
     }
 }

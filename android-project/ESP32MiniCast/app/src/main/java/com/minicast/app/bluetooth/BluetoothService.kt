@@ -124,8 +124,8 @@ class BluetoothService(
                     val trimmed = line.trim()
                     if (trimmed.isEmpty()) continue
                     _incomingLines.tryEmit(trimmed)
-                    BluetoothProtocol.applyIncomingLine(trimmed, _deviceStatus.value)?.let { updated ->
-                        _deviceStatus.value = updated
+                    BluetoothProtocol.parseStatusLine(trimmed)?.let { status ->
+                        _deviceStatus.value = status
                     }
                     pendingAck?.let { deferred ->
                         if (trimmed.startsWith("OK|") || trimmed.startsWith("ACK|") ||

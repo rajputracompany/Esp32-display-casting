@@ -1,23 +1,31 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Outfit", system-ui, sans-serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-dot: "Silkscreen", monospace;
+  --font-sans: "Space Grotesk", system-ui, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   body {
     font-family: var(--font-sans);
-    background-color: #0b0e14;
-    color: #f1f5f9;
+    transition: background-color 200ms ease-out, color 200ms ease-out;
   }
+}
 
-  h1, h2, h3, h4 {
-    font-family: var(--font-display);
-  }
+.font-dot {
+  font-family: var(--font-dot);
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+input[type="range"] {
+  accent-color: #D71921;
+}
+
+input[type="checkbox"] {
+  accent-color: #D71921;
 }

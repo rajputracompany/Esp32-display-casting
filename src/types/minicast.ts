@@ -10,12 +10,13 @@ export type EyeExpression =
   | 'SAD'
   | 'ANGRY';
 
+export type BuiltinAnimation = 'ORB' | 'HEARTBEAT' | 'AUDIO_BARS' | 'STARFIELD';
+
 export type DeviceState =
   | 'BOOT'
   | 'WAKE_ANIMATION'
   | 'IDLE_EYE'
   | 'CUSTOM_DISPLAY'
-  | 'INACTIVITY_TIMEOUT'
   | 'SLEEP_ANIMATION'
   | 'LOW_POWER_SLEEP';
 
@@ -23,12 +24,11 @@ export type CustomDisplayMode = 'EYE' | 'TEXT' | 'SCROLL' | 'IMAGE' | 'ANIM';
 
 export type TextAlignment = 'LEFT' | 'CENTER' | 'RIGHT';
 
-export type BuiltinAnimation = 'ORB' | 'HEARTBEAT' | 'AUDIO_BARS' | 'STARFIELD';
-
 export type ConnectionStatus = 'DISCONNECTED' | 'PAIRING' | 'CONNECTED';
 
 export interface MiniCastSettings {
   deviceName: string;
+  isDarkTheme: boolean;
   isAdvancedMode: boolean;
   sleepTimeoutSec: number;
   customDisplayTimeoutSec: number;
@@ -37,7 +37,6 @@ export interface MiniCastSettings {
   animationSpeed: number; // 1..10
   oledContrast: number; // 0..255
   scrollSpeed: number; // 1..10
-  defaultMode: 'EYE' | 'TEXT';
 }
 
 export interface PacketLogEntry {

@@ -25,10 +25,10 @@ fun OnboardingSheet(onDismiss: () -> Unit) {
     val palette = LocalNothingPalette.current
     val tick = rememberHapticTick()
     val steps = listOf(
-        "01 / POWER" to "Turn on your ESP32 + SSD1306 128x64 OLED controller.",
+        "01 / POWER" to "Turn on your ESP32-MiniCast + SSD1306 OLED unit.",
         "02 / PAIR" to "Pair 'ESP32-MiniCast' once in Android Bluetooth settings.",
-        "03 / CONNECT" to "Tap the circular Connect button on the Home screen.",
-        "04 / CONTROL" to "Trigger expressions, Talk, Text, 1-bit Images, and Clock."
+        "03 / CONNECT" to "Tap the circular Connect button on Home.",
+        "04 / CAST" to "Control robotic eyes or cast Text, Images, and Pixel Art."
     )
 
     ModalBottomSheet(
@@ -42,7 +42,7 @@ fun OnboardingSheet(onDismiss: () -> Unit) {
                 .padding(horizontal = 24.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            NothingMicroLabel("PAIRING GUIDE")
+            NothingMicroLabel("SETUP GUIDE")
             steps.forEach { (title, body) ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     NothingMicroLabel(title, color = palette.textPrimary)
@@ -62,7 +62,7 @@ fun OnboardingSheet(onDismiss: () -> Unit) {
                     .height(50.dp)
                     .padding(bottom = 8.dp)
             ) {
-                Text("CLOSE")
+                NothingMicroLabel("CLOSE", color = palette.textPrimary)
             }
         }
     }

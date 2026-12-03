@@ -17,8 +17,7 @@ enum class EyeExpression : uint8_t {
   SLEEPY,
   SURPRISED,
   SAD,
-  ANGRY,
-  LOVE
+  ANGRY
 };
 
 struct EyeParams {
@@ -54,8 +53,6 @@ public:
   void triggerWakeSequence();
   void triggerSleepSequence();
   void cancelSleepAndWakeFlags();
-  void setTalking(bool talking) { _isTalking = talking; }
-  bool isTalking() const { return _isTalking; }
 
   // Advances interpolation, blinking, and natural saccades, then draws both eyes to OLED
   void update(uint32_t nowMs);
@@ -98,7 +95,6 @@ private:
   uint32_t _sleepDurationMs = 1000;
 
   bool _idleEnabled = true;
-  bool _isTalking = false;
   uint8_t _speed1to10 = 6;
   float _lerpRate = 0.16f;
   uint32_t _lastFrameMs = 0;

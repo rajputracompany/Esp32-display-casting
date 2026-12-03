@@ -3,31 +3,30 @@ package com.minicast.app.bluetooth
 import java.util.UUID
 import java.util.zip.CRC32
 
-enum class FaceMood(val wireName: String, val label: String) {
-    HAPPY("happy", "Happy"),
-    SAD("sad", "Sad"),
-    ANGRY("angry", "Angry"),
-    SLEEPY("sleepy", "Sleepy"),
-    SURPRISED("surprised", "Surprised"),
-    LOVE("love", "Love")
+enum class EyeExpression(val label: String) {
+    NEUTRAL("NEUTRAL"),
+    HAPPY("HAPPY"),
+    EXCITED("EXCITED"),
+    CURIOUS("CURIOUS"),
+    SLEEPY("SLEEPY"),
+    SURPRISED("SURPRISED"),
+    SAD("SAD"),
+    ANGRY("ANGRY")
+}
+
+enum class TextAlignment {
+    LEFT, CENTER, RIGHT
 }
 
 data class DeviceStatus(
-    val state: String = "awake",
-    val face: FaceMood = FaceMood.HAPPY,
-    val mode: String = "FACE",
-    val deviceTime: String? = null,
-    val temperatureC: String? = null,
+    val state: String = "IDLE_EYE",
+    val expression: EyeExpression = EyeExpression.NEUTRAL,
+    val mode: String = "EYE",
     val batteryPercent: Int = 100,
     val batteryMillivolts: Int = 4150,
-    val firmwareVersion: String = "2.0.0",
+    val firmwareVersion: String = "1.2.0",
     val uptimeSeconds: Long = 0L
-) {
-    val isSleeping: Boolean
-        get() = state.equals("sleep", ignoreCase = true) ||
-            state.equals("LOW_POWER_SLEEP", ignoreCase = true) ||
-            state.equals("SLEEP_ANIMATION", ignoreCase = true)
-}
+)
 
 object BluetoothProtocol {
     val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
@@ -59,17 +58,23 @@ object BluetoothProtocol {
     fun cmdStatus(): String = "STATUS"
     fun cmdClear(): String = "CLEAR"
 
-    fun cmdText(text: String): String = "TEXT|${sanitizeOledMessage(text)}"
-    fun cmdScroll(text: String): String = "SCROLL|${sanitizeOledMessage(text)}"
+    fun cmdText(text: String, align: TextAlignment = TextAlignment.CENTER): String =
+        "TEXT|${align.name}|${sanitizeOledMessage(text)}"
 
-    fun cmdFace(mood: FaceMood): String = "FACE|${mood.wireName}"
-    fun cmdLookLeft(): String = "LOOK|left"
-    fun cmdLookRight(): String = "LOOK|right"
-    fun cmdLookCenter(): String = "LOOK|center"
-    fun cmdBlink(): String = "BLINK"
-    fun cmdTalk(active: Boolean): String = if (active) "TALK|start" else "TALK|stop"
-    fun cmdShowtime(): String = "SHOWTIME"
+    fun cmdScroll(text: String, speed: Int = 3): String =
+        "SCROLL|${speed.coerceIn(1, 10)}|${sanitizeOledMessage(text)}"
 
+    fun cmdEyeExpression(expr: EyeExpression): String = "EYE|${expr.name}"
+    fun cmdEyeBlink(): String = "EYE|BLINK"
+    fun cmdEyeWake(): String = "EYE|WAKE"
+    fun cmdEyeSleep(): String = "EYE|SLEEP"
+    fun cmdEyeIdle(): String = "EYE|IDLE"
+    fun cmdLookLeft(): String = "EYE|LOOK_LEFT"
+    fun cmdLookRight(): String = "EYE|LOOK_RIGHT"
+    fun cmdLookCenter(): String = "EYE|LOOK_CENTER"
+
+    fun cmdAnim(name: String): String = "ANIM|${name.uppercase()}"
+    fun cmdAnimStop(): String = "ANIM|STOP"
     fun cmdConfig(key: String, value: String): String = "CFG|${key.uppercase()}|$value"
 
     fun cmdImgStart(crc32Hex: String): String =
@@ -95,59 +100,27 @@ object BluetoothProtocol {
         return acc and 0xFF
     }
 
-    /**
-     * Merges incoming ESP32 messages (TIME|14:32, TEMP|27, STATE|sleep, STATE|awake, STATUS|...)
-     * into the current [DeviceStatus] snapshot.
-     */
-    fun applyIncomingLine(line: String, current: DeviceStatus): DeviceStatus? {
-        val trimmed = line.trim()
-        if (trimmed.isEmpty()) return null
-
-        if (trimmed.startsWith("TIME|")) {
-            val value = trimmed.substringAfter("TIME|").trim()
-            return if (value.isNotEmpty()) current.copy(deviceTime = value) else null
-        }
-
-        if (trimmed.startsWith("TEMP|")) {
-            val value = trimmed.substringAfter("TEMP|").trim()
-            return if (value.isNotEmpty()) current.copy(temperatureC = value) else null
-        }
-
-        if (trimmed.startsWith("STATE|")) {
-            val value = trimmed.substringAfter("STATE|").trim().lowercase()
-            return if (value.isNotEmpty()) current.copy(state = value) else null
-        }
-
-        if (trimmed.startsWith("STATUS|")) {
-            val map = mutableMapOf<String, String>()
-            trimmed.split("|").drop(1).forEach { pair ->
-                val idx = pair.indexOf('=')
-                if (idx > 0) {
-                    map[pair.substring(0, idx).uppercase()] = pair.substring(idx + 1)
-                }
+    fun parseStatusLine(line: String): DeviceStatus? {
+        if (!line.startsWith("STATUS|")) return null
+        val map = mutableMapOf<String, String>()
+        line.split("|").drop(1).forEach { pair ->
+            val idx = pair.indexOf('=')
+            if (idx > 0) {
+                map[pair.substring(0, idx).uppercase()] = pair.substring(idx + 1)
             }
-            val parsedFace = FaceMood.entries.find {
-                it.wireName.equals(map["EXPR"] ?: map["FACE"], ignoreCase = true)
-            } ?: current.face
-            val rawState = map["STATE"] ?: current.state
-            val normalizedState = when {
-                rawState.equals("LOW_POWER_SLEEP", true) || rawState.equals("SLEEP_ANIMATION", true) -> "sleep"
-                rawState.equals("IDLE_EYE", true) || rawState.equals("WAKE_ANIMATION", true) -> "awake"
-                else -> rawState.lowercase()
-            }
-            return current.copy(
-                state = normalizedState,
-                face = parsedFace,
-                mode = map["MODE"] ?: current.mode,
-                deviceTime = map["TIME"] ?: current.deviceTime,
-                temperatureC = map["TEMP"] ?: current.temperatureC,
-                batteryPercent = map["BATT"]?.toIntOrNull() ?: current.batteryPercent,
-                batteryMillivolts = map["VOLT"]?.toIntOrNull() ?: current.batteryMillivolts,
-                firmwareVersion = map["FW"] ?: current.firmwareVersion,
-                uptimeSeconds = map["UPTIME"]?.toLongOrNull() ?: current.uptimeSeconds
-            )
         }
+        val expr = runCatching {
+            EyeExpression.valueOf((map["EXPR"] ?: "NEUTRAL").uppercase())
+        }.getOrDefault(EyeExpression.NEUTRAL)
 
-        return null
+        return DeviceStatus(
+            state = map["STATE"] ?: "IDLE_EYE",
+            expression = expr,
+            mode = map["MODE"] ?: "EYE",
+            batteryPercent = map["BATT"]?.toIntOrNull() ?: 100,
+            batteryMillivolts = map["VOLT"]?.toIntOrNull() ?: 4150,
+            firmwareVersion = map["FW"] ?: "1.2.0",
+            uptimeSeconds = map["UPTIME"]?.toLongOrNull() ?: 0L
+        )
     }
 }

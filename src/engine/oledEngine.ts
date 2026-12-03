@@ -22,37 +22,44 @@ export interface EyeParams {
 export const EXPRESSION_META: Array<{
   id: EyeExpression;
   label: string;
-  description: string;
+  command: string;
 }> = [
-  { id: 'NEUTRAL', label: 'Neutral', description: 'Calm natural blink and idle gaze' },
-  { id: 'HAPPY', label: 'Happy', description: 'Warm curved lower squint' },
-  { id: 'EXCITED', label: 'Excited', description: 'Wide bright alert iris' },
-  { id: 'CURIOUS', label: 'Curious', description: 'Attentive tilted side glance' },
-  { id: 'SLEEPY', label: 'Sleepy', description: 'Heavy drooping eyelids' },
-  { id: 'SURPRISED', label: 'Surprised', description: 'Tall wide sclera, pinpoint pupil' },
-  { id: 'SAD', label: 'Sad', description: 'Softly drooping outer brow corners' },
-  { id: 'ANGRY', label: 'Angry', description: 'Sharply angled furrowed brow' },
+  { id: 'NEUTRAL', label: 'Neutral', command: 'EYE|NEUTRAL' },
+  { id: 'HAPPY', label: 'Happy', command: 'EYE|HAPPY' },
+  { id: 'EXCITED', label: 'Excited', command: 'EYE|EXCITED' },
+  { id: 'CURIOUS', label: 'Curious', command: 'EYE|CURIOUS' },
+  { id: 'SLEEPY', label: 'Sleepy', command: 'EYE|SLEEPY' },
+  { id: 'SURPRISED', label: 'Surprised', command: 'EYE|SURPRISED' },
+  { id: 'SAD', label: 'Sad', command: 'EYE|SAD' },
+  { id: 'ANGRY', label: 'Angry', command: 'EYE|ANGRY' },
+];
+
+export const BUILTIN_ANIMS: Array<{ id: BuiltinAnimation; label: string }> = [
+  { id: 'ORB', label: 'Orbit' },
+  { id: 'HEARTBEAT', label: 'Pulse' },
+  { id: 'AUDIO_BARS', label: 'Bars' },
+  { id: 'STARFIELD', label: 'Stars' },
 ];
 
 export function presetForExpression(expr: EyeExpression): EyeParams {
   switch (expr) {
     case 'HAPPY':
-      return { width: 40, height: 38, cornerRadius: 13, topLid: 0.04, bottomLid: 0.44, upperSlant: 0, pupilX: 0, pupilY: -0.1, pupilRadius: 6, bounceY: -2, rightEyeScale: 1, irisRing: false };
+      return { width: 38, height: 36, cornerRadius: 12, topLid: 0.04, bottomLid: 0.44, upperSlant: 0, pupilX: 0, pupilY: -0.1, pupilRadius: 6, bounceY: -2, rightEyeScale: 1, irisRing: false };
     case 'EXCITED':
-      return { width: 44, height: 44, cornerRadius: 15, topLid: 0, bottomLid: 0.24, upperSlant: 0, pupilX: 0, pupilY: -0.12, pupilRadius: 8, bounceY: -2.5, rightEyeScale: 1, irisRing: false };
+      return { width: 42, height: 42, cornerRadius: 15, topLid: 0, bottomLid: 0.24, upperSlant: 0, pupilX: 0, pupilY: -0.12, pupilRadius: 7.5, bounceY: -2.5, rightEyeScale: 1, irisRing: false };
     case 'CURIOUS':
-      return { width: 36, height: 38, cornerRadius: 12, topLid: 0.08, bottomLid: 0.02, upperSlant: 0.16, pupilX: 0.45, pupilY: -0.22, pupilRadius: 6.5, bounceY: -1, rightEyeScale: 1.16, irisRing: true };
+      return { width: 34, height: 36, cornerRadius: 12, topLid: 0.08, bottomLid: 0.02, upperSlant: 0.16, pupilX: 0.45, pupilY: -0.22, pupilRadius: 6, bounceY: -1, rightEyeScale: 1.15, irisRing: true };
     case 'SLEEPY':
-      return { width: 40, height: 32, cornerRadius: 11, topLid: 0.56, bottomLid: 0.12, upperSlant: 0.1, pupilX: 0, pupilY: 0.25, pupilRadius: 5.5, bounceY: 2.5, rightEyeScale: 1, irisRing: false };
+      return { width: 38, height: 30, cornerRadius: 10, topLid: 0.58, bottomLid: 0.12, upperSlant: 0.1, pupilX: 0, pupilY: 0.25, pupilRadius: 5, bounceY: 2, rightEyeScale: 1, irisRing: false };
     case 'SURPRISED':
-      return { width: 46, height: 48, cornerRadius: 18, topLid: 0, bottomLid: 0, upperSlant: 0, pupilX: 0, pupilY: 0, pupilRadius: 4.5, bounceY: -1.5, rightEyeScale: 1, irisRing: false };
+      return { width: 42, height: 44, cornerRadius: 18, topLid: 0, bottomLid: 0, upperSlant: 0, pupilX: 0, pupilY: 0, pupilRadius: 4, bounceY: -1.5, rightEyeScale: 1, irisRing: false };
     case 'SAD':
-      return { width: 38, height: 36, cornerRadius: 12, topLid: 0.2, bottomLid: 0.08, upperSlant: 0.65, pupilX: -0.15, pupilY: 0.3, pupilRadius: 6.5, bounceY: 2.5, rightEyeScale: 1, irisRing: false };
+      return { width: 36, height: 34, cornerRadius: 12, topLid: 0.2, bottomLid: 0.08, upperSlant: 0.65, pupilX: -0.15, pupilY: 0.3, pupilRadius: 6, bounceY: 2, rightEyeScale: 1, irisRing: false };
     case 'ANGRY':
-      return { width: 40, height: 36, cornerRadius: 10, topLid: 0.22, bottomLid: 0.06, upperSlant: -0.75, pupilX: 0, pupilY: 0.05, pupilRadius: 5.5, bounceY: 1, rightEyeScale: 1, irisRing: false };
+      return { width: 38, height: 34, cornerRadius: 10, topLid: 0.22, bottomLid: 0.06, upperSlant: -0.75, pupilX: 0, pupilY: 0.05, pupilRadius: 5.5, bounceY: 1, rightEyeScale: 1, irisRing: false };
     case 'NEUTRAL':
     default:
-      return { width: 38, height: 38, cornerRadius: 12, topLid: 0.04, bottomLid: 0.02, upperSlant: 0, pupilX: 0, pupilY: 0, pupilRadius: 7, bounceY: 0, rightEyeScale: 1, irisRing: false };
+      return { width: 36, height: 36, cornerRadius: 12, topLid: 0.04, bottomLid: 0.02, upperSlant: 0, pupilX: 0, pupilY: 0, pupilRadius: 6.5, bounceY: 0, rightEyeScale: 1, irisRing: false };
   }
 }
 
@@ -159,7 +166,7 @@ export function convertImageDataTo1Bit(
 }
 
 /**
- * Renders 128x64 monochrome buffer onto a 128x64 offscreen ImageData for crisp pixel-exact scaling
+ * Renders 128x64 crisp white monochrome OLED twin robotic eyes (SSD1306).
  */
 export function drawMonochromeEyeFrame(
   ctx: CanvasRenderingContext2D,
@@ -172,22 +179,13 @@ export function drawMonochromeEyeFrame(
   contrast: number,
   displayOff: boolean
 ) {
-  ctx.fillStyle = '#04060A';
+  ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, OLED_WIDTH, OLED_HEIGHT);
 
   if (displayOff) return;
 
-  const alpha = Math.max(0.18, contrast / 255);
-  // Distinct color for Curious (#F59E0B Amber) vs Neutral & others (#22D3EE Cyan)
-  const phosphor =
-    targetExpr === 'CURIOUS'
-      ? `rgba(245, 158, 11, ${alpha.toFixed(2)})`
-      : `rgba(34, 211, 238, ${alpha.toFixed(2)})`;
-  const highlight =
-    targetExpr === 'CURIOUS'
-      ? `rgba(254, 243, 199, ${Math.min(1, alpha + 0.1).toFixed(2)})`
-      : `rgba(224, 247, 250, ${Math.min(1, alpha + 0.1).toFixed(2)})`;
-
+  const alpha = Math.max(0.25, contrast / 255);
+  const pixelOn = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
   const breathe = Math.sin(nowMs * 0.0022) * 1.1;
   const gazeShiftX = Math.round(gazeX * 5);
   const baseY = Math.round(32 + current.bounceY + breathe + gazeY * 3.5);
@@ -206,7 +204,7 @@ export function drawMonochromeEyeFrame(
     const x0 = Math.round(eye.cx - w / 2);
     const y0 = Math.round(baseY - h / 2);
 
-    ctx.fillStyle = phosphor;
+    ctx.fillStyle = pixelOn;
     ctx.beginPath();
     ctx.roundRect(x0, y0, w, h, r);
     ctx.fill();
@@ -216,19 +214,19 @@ export function drawMonochromeEyeFrame(
     const pr = Math.round(current.pupilRadius);
 
     if (current.irisRing && pr >= 3) {
-      ctx.strokeStyle = '#04060A';
+      ctx.strokeStyle = '#000000';
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.arc(px, py, pr + 3, 0, Math.PI * 2);
       ctx.stroke();
     }
     if (pr >= 2) {
-      ctx.fillStyle = '#04060A';
+      ctx.fillStyle = '#000000';
       ctx.beginPath();
       ctx.arc(px, py, pr, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = highlight;
+      ctx.fillStyle = pixelOn;
       ctx.beginPath();
       ctx.arc(px - Math.floor(pr / 3), py - Math.floor(pr / 3), Math.max(1, Math.floor(pr / 3)), 0, Math.PI * 2);
       ctx.fill();
@@ -237,14 +235,14 @@ export function drawMonochromeEyeFrame(
     const topCut = Math.round(h * effTop);
     const botCut = Math.round(h * effBot);
 
-    ctx.fillStyle = '#04060A';
+    ctx.fillStyle = '#000000';
     if (topCut > 0) ctx.fillRect(x0 - 2, y0 - 4, w + 4, topCut + 4);
     if (botCut > 0) ctx.fillRect(x0 - 2, y0 + h - botCut, w + 4, botCut + 4);
 
     if (Math.abs(current.upperSlant) > 0.05) {
       const slantDrop = Math.round(current.upperSlant * 10);
       const topLineY = y0 + topCut;
-      ctx.fillStyle = '#04060A';
+      ctx.fillStyle = '#000000';
       ctx.beginPath();
       if (slantDrop < 0) {
         const dip = -slantDrop;
@@ -273,14 +271,14 @@ export function drawMonochromeEyeFrame(
     }
 
     if (targetExpr === 'HAPPY' && blinkAmount < 0.2 && effTop < 0.35) {
-      ctx.fillStyle = '#04060A';
+      ctx.fillStyle = '#000000';
       ctx.beginPath();
       ctx.arc(eye.cx, y0 + h + 4, Math.max(4, Math.floor(w / 2) - 2), 0, Math.PI * 2);
       ctx.fill();
     }
 
     if (effTop + effBot >= 0.94) {
-      ctx.fillStyle = phosphor;
+      ctx.fillStyle = pixelOn;
       ctx.fillRect(x0 + 4, baseY, w - 8, 2);
     }
   }
@@ -294,22 +292,22 @@ export function drawCustomOledMode(
     align: TextAlignment;
     scrollOffset: number;
     bitmapBytes: Uint8Array | null;
-    animName: BuiltinAnimation;
+    builtinAnim: BuiltinAnimation;
     animPhase: number;
     contrast: number;
   }
 ) {
-  ctx.fillStyle = '#04060A';
+  ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, OLED_WIDTH, OLED_HEIGHT);
 
-  const alpha = Math.max(0.18, options.contrast / 255);
-  const phosphor = `rgba(34, 211, 238, ${alpha.toFixed(2)})`;
-  ctx.fillStyle = phosphor;
-  ctx.strokeStyle = phosphor;
+  const alpha = Math.max(0.25, options.contrast / 255);
+  const pixelOn = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
+  ctx.fillStyle = pixelOn;
+  ctx.strokeStyle = pixelOn;
 
   if (mode === 'TEXT') {
     const isShort = options.text.length <= 13;
-    ctx.font = `${isShort ? 'bold 13px' : '10px'} "JetBrains Mono", monospace`;
+    ctx.font = `${isShort ? 'bold 13px' : '10px'} "Space Mono", monospace`;
     ctx.textBaseline = 'middle';
     let x = 6;
     if (options.align === 'CENTER') {
@@ -328,7 +326,7 @@ export function drawCustomOledMode(
       ctx.fillText(line, x, startY + idx * lineHeight);
     });
   } else if (mode === 'SCROLL') {
-    ctx.font = 'bold 14px "JetBrains Mono", monospace';
+    ctx.font = 'bold 14px "Space Mono", monospace';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     const textW = ctx.measureText(options.text || ' ').width;
@@ -345,22 +343,22 @@ export function drawCustomOledMode(
     }
   } else if (mode === 'ANIM') {
     const p = options.animPhase;
-    if (options.animName === 'ORB') {
-      const x = Math.round(64 + Math.cos(p) * 44);
-      const y = Math.round(32 + Math.sin(p * 1.7) * 18);
+    if (options.builtinAnim === 'ORB') {
+      const cx = 64 + Math.cos(p) * 44;
+      const cy = 32 + Math.sin(p * 1.7) * 18;
       ctx.beginPath();
-      ctx.arc(x, y, 8, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
       ctx.fill();
       ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(x, y, 13, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 13, 0, Math.PI * 2);
       ctx.stroke();
-    } else if (options.animName === 'HEARTBEAT') {
+    } else if (options.builtinAnim === 'HEARTBEAT') {
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       for (let x = 0; x < OLED_WIDTH; x++) {
-        let phase = (x * 0.09 - p * 2) % (Math.PI * 2);
-        if (phase < 0) phase += Math.PI * 2;
+        let phase = (x * 0.09 - p * 2.0) % 6.283;
+        if (phase < 0) phase += 6.283;
         let y = 32;
         if (phase > 2.5 && phase < 2.9) y = 14;
         else if (phase >= 2.9 && phase < 3.2) y = 50;
@@ -369,14 +367,14 @@ export function drawCustomOledMode(
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
-    } else if (options.animName === 'AUDIO_BARS') {
+    } else if (options.builtinAnim === 'AUDIO_BARS') {
       for (let i = 0; i < 16; i++) {
-        const h = Math.round(8 + (Math.sin(p * 2 + i * 0.65) + 1) * 24);
+        const h = 8 + (Math.sin(p * 2.0 + i * 0.65) + 1.0) * 24;
         ctx.fillRect(i * 8 + 1, 64 - h, 6, h);
       }
     } else {
       for (let i = 0; i < 24; i++) {
-        const sx = Math.floor((i * 37 + p * 18 * ((i % 3) + 1)) % OLED_WIDTH);
+        const sx = (i * 37 + Math.floor(p * 18 * ((i % 3) + 1))) % OLED_WIDTH;
         const sy = (i * 19) % OLED_HEIGHT;
         ctx.fillRect(sx, sy, 2, 2);
       }

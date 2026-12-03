@@ -18,7 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -26,12 +28,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.minicast.app.eye.FaceButtonAction
+import androidx.compose.ui.unit.sp
+import com.minicast.app.bluetooth.EyeExpression
 import com.minicast.app.ui.theme.LocalNothingPalette
 import com.minicast.app.ui.theme.MonoFontFamily
 import com.minicast.app.ui.theme.NothingRed
 import com.minicast.app.ui.theme.NothingTokens
-import androidx.compose.ui.unit.sp
 import kotlin.math.abs
 
 @Composable
@@ -141,25 +143,37 @@ fun DotGridLoader(
 }
 
 /**
- * Thin monochrome line-art eye icons rendered inside the 3x3 circular Face buttons.
+ * Thin monochrome line-art icons for the 8 existing robotic eye expressions.
  */
 @Composable
-fun MiniFaceLineIcon(
-    action: FaceButtonAction,
+fun ExpressionLineIcon(
+    expression: EyeExpression,
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier.size(34.dp)) {
-        val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    Canvas(modifier = modifier.size(30.dp)) {
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         val w = size.width
         val h = size.height
         val lx = w * 0.30f
         val rx = w * 0.70f
         val cy = h * 0.50f
-        val eyeR = w * 0.12f
+        val eyeR = w * 0.13f
 
-        when (action) {
-            FaceButtonAction.HAPPY -> {
+        when (expression) {
+            EyeExpression.NEUTRAL -> {
+                listOf(lx, rx).forEach { cx ->
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(cx - eyeR, cy - eyeR),
+                        size = Size(eyeR * 2f, eyeR * 2f),
+                        cornerRadius = CornerRadius(eyeR * 0.6f, eyeR * 0.6f),
+                        style = stroke
+                    )
+                    drawCircle(color, radius = eyeR * 0.35f, center = Offset(cx, cy))
+                }
+            }
+            EyeExpression.HAPPY -> {
                 listOf(lx, rx).forEach { cx ->
                     val p = Path().apply {
                         moveTo(cx - eyeR, cy + eyeR * 0.35f)
@@ -168,59 +182,44 @@ fun MiniFaceLineIcon(
                     drawPath(p, color, style = stroke)
                 }
             }
-            FaceButtonAction.SAD -> {
-                drawLine(color, Offset(lx - eyeR, cy + eyeR * 0.5f), Offset(lx + eyeR, cy - eyeR * 0.35f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                drawLine(color, Offset(rx - eyeR, cy - eyeR * 0.35f), Offset(rx + eyeR, cy + eyeR * 0.5f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                drawCircle(color, radius = eyeR * 0.35f, center = Offset(lx, cy + eyeR * 0.45f))
-                drawCircle(color, radius = eyeR * 0.35f, center = Offset(rx, cy + eyeR * 0.45f))
+            EyeExpression.EXCITED -> {
+                listOf(lx, rx).forEach { cx ->
+                    drawCircle(color, radius = eyeR * 1.15f, center = Offset(cx, cy), style = stroke)
+                    drawCircle(color, radius = eyeR * 0.52f, center = Offset(cx, cy))
+                }
             }
-            FaceButtonAction.ANGRY -> {
+            EyeExpression.CURIOUS -> {
+                drawCircle(color, radius = eyeR * 0.9f, center = Offset(lx, cy), style = stroke)
+                drawCircle(color, radius = eyeR * 0.35f, center = Offset(lx + eyeR * 0.25f, cy - eyeR * 0.15f))
+                drawCircle(color, radius = eyeR * 1.2f, center = Offset(rx, cy - 1.dp.toPx()), style = stroke)
+                drawCircle(color, radius = eyeR * 0.42f, center = Offset(rx + eyeR * 0.25f, cy - eyeR * 0.2f))
+            }
+            EyeExpression.SLEEPY -> {
+                listOf(lx, rx).forEach { cx ->
+                    val p = Path().apply {
+                        moveTo(cx - eyeR, cy - eyeR * 0.15f)
+                        quadraticTo(cx, cy + eyeR * 0.65f, cx + eyeR, cy - eyeR * 0.15f)
+                    }
+                    drawPath(p, color, style = stroke)
+                }
+            }
+            EyeExpression.SURPRISED -> {
+                listOf(lx, rx).forEach { cx ->
+                    drawCircle(color, radius = eyeR * 1.2f, center = Offset(cx, cy), style = stroke)
+                    drawCircle(color, radius = eyeR * 0.28f, center = Offset(cx, cy))
+                }
+            }
+            EyeExpression.SAD -> {
+                drawLine(color, Offset(lx - eyeR, cy + eyeR * 0.45f), Offset(lx + eyeR, cy - eyeR * 0.35f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawLine(color, Offset(rx - eyeR, cy - eyeR * 0.35f), Offset(rx + eyeR, cy + eyeR * 0.45f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawCircle(color, radius = eyeR * 0.34f, center = Offset(lx, cy + eyeR * 0.45f))
+                drawCircle(color, radius = eyeR * 0.34f, center = Offset(rx, cy + eyeR * 0.45f))
+            }
+            EyeExpression.ANGRY -> {
                 drawLine(color, Offset(lx - eyeR, cy - eyeR * 0.45f), Offset(lx + eyeR, cy + eyeR * 0.35f), strokeWidth = stroke.width, cap = StrokeCap.Round)
                 drawLine(color, Offset(rx - eyeR, cy + eyeR * 0.35f), Offset(rx + eyeR, cy - eyeR * 0.45f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                drawCircle(color, radius = eyeR * 0.35f, center = Offset(lx, cy + eyeR * 0.45f))
-                drawCircle(color, radius = eyeR * 0.35f, center = Offset(rx, cy + eyeR * 0.45f))
-            }
-            FaceButtonAction.SLEEPY -> {
-                drawLine(color, Offset(lx - eyeR, cy + 1f), Offset(lx + eyeR, cy + 1f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                drawLine(color, Offset(rx - eyeR, cy + 1f), Offset(rx + eyeR, cy + 1f), strokeWidth = stroke.width, cap = StrokeCap.Round)
-            }
-            FaceButtonAction.SURPRISED -> {
-                drawCircle(color, radius = eyeR * 1.15f, center = Offset(lx, cy), style = stroke)
-                drawCircle(color, radius = eyeR * 1.15f, center = Offset(rx, cy), style = stroke)
-                drawCircle(color, radius = eyeR * 0.32f, center = Offset(lx, cy))
-                drawCircle(color, radius = eyeR * 0.32f, center = Offset(rx, cy))
-            }
-            FaceButtonAction.LOVE -> {
-                listOf(lx, rx).forEach { cx ->
-                    val s = eyeR * 1.1f
-                    val p = Path().apply {
-                        moveTo(cx, cy + s * 0.85f)
-                        cubicTo(cx - s * 1.4f, cy + s * 0.1f, cx - s * 1.1f, cy - s * 1.0f, cx, cy - s * 0.35f)
-                        cubicTo(cx + s * 1.1f, cy - s * 1.0f, cx + s * 1.4f, cy + s * 0.1f, cx, cy + s * 0.85f)
-                    }
-                    drawPath(p, color, style = stroke)
-                }
-            }
-            FaceButtonAction.LOOK_LEFT -> {
-                listOf(lx, rx).forEach { cx ->
-                    drawCircle(color, radius = eyeR * 1.05f, center = Offset(cx, cy), style = stroke)
-                    drawCircle(color, radius = eyeR * 0.42f, center = Offset(cx - eyeR * 0.42f, cy))
-                }
-            }
-            FaceButtonAction.LOOK_RIGHT -> {
-                listOf(lx, rx).forEach { cx ->
-                    drawCircle(color, radius = eyeR * 1.05f, center = Offset(cx, cy), style = stroke)
-                    drawCircle(color, radius = eyeR * 0.42f, center = Offset(cx + eyeR * 0.42f, cy))
-                }
-            }
-            FaceButtonAction.BLINK -> {
-                listOf(lx, rx).forEach { cx ->
-                    val p = Path().apply {
-                        moveTo(cx - eyeR, cy - eyeR * 0.25f)
-                        quadraticTo(cx, cy + eyeR * 0.75f, cx + eyeR, cy - eyeR * 0.25f)
-                    }
-                    drawPath(p, color, style = stroke)
-                }
+                drawCircle(color, radius = eyeR * 0.34f, center = Offset(lx, cy + eyeR * 0.45f))
+                drawCircle(color, radius = eyeR * 0.34f, center = Offset(rx, cy + eyeR * 0.45f))
             }
         }
     }

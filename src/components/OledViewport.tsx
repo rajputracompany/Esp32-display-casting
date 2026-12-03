@@ -16,12 +16,14 @@ import {
   OLED_WIDTH,
   presetForExpression,
 } from '../engine/oledEngine';
+import { DotGrid5x5 } from './NothingPrimitives';
 
 interface OledViewportProps {
   connectionStatus: ConnectionStatus;
   deviceState: DeviceState;
   displayMode: CustomDisplayMode;
   expression: EyeExpression;
+  isIdleEnabled: boolean;
   manualGazeX: number | null;
   manualGazeUntil: number;
   blinkTriggerCount: number;
@@ -30,10 +32,8 @@ interface OledViewportProps {
   customText: string;
   textAlign: TextAlignment;
   bitmapBytes: Uint8Array | null;
-  activeAnim: BuiltinAnimation;
+  builtinAnim: BuiltinAnimation;
   settings: MiniCastSettings;
-  batteryPercent: number;
-  batteryMv: number;
   showPixelGrid: boolean;
   onTapOled: () => void;
 }
@@ -43,6 +43,7 @@ export const OledViewport: React.FC<OledViewportProps> = ({
   deviceState,
   displayMode,
   expression,
+  isIdleEnabled,
   manualGazeX,
   manualGazeUntil,
   blinkTriggerCount,
@@ -51,16 +52,13 @@ export const OledViewport: React.FC<OledViewportProps> = ({
   customText,
   textAlign,
   bitmapBytes,
-  activeAnim,
+  builtinAnim,
   settings,
-  batteryPercent,
-  batteryMv,
   showPixelGrid,
   onTapOled,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Mutable animation state matching ESP32 EyeRenderer.cpp
   const stateRef = useRef<{
     current: EyeParams;
     gazeX: number;
@@ -75,7 +73,6 @@ export const OledViewport: React.FC<OledViewportProps> = ({
     scrollOffset: number;
     animPhase: number;
     sleepStartMs: number | null;
-    wakeStartMs: number | null;
   }>({
     current: { ...presetForExpression('NEUTRAL'), topLid: 1.0 },
     gazeX: 0,
@@ -90,7 +87,6 @@ export const OledViewport: React.FC<OledViewportProps> = ({
     scrollOffset: 0,
     animPhase: 0,
     sleepStartMs: null,
-    wakeStartMs: null,
   });
 
   useEffect(() => {
@@ -103,7 +99,6 @@ export const OledViewport: React.FC<OledViewportProps> = ({
   useEffect(() => {
     if (wakeTriggerCount > 0) {
       stateRef.current.current.topLid = 1.0;
-      stateRef.current.wakeStartMs = performance.now();
       stateRef.current.sleepStartMs = null;
     }
   }, [wakeTriggerCount]);
@@ -111,7 +106,6 @@ export const OledViewport: React.FC<OledViewportProps> = ({
   useEffect(() => {
     if (sleepTriggerCount > 0) {
       stateRef.current.sleepStartMs = performance.now();
-      stateRef.current.wakeStartMs = null;
     }
   }, [sleepTriggerCount]);
 
@@ -139,7 +133,7 @@ export const OledViewport: React.FC<OledViewportProps> = ({
             st.sleepStartMs = null;
           }
 
-          if (deviceState === 'IDLE_EYE' || deviceState === 'WAKE_ANIMATION') {
+          if ((deviceState === 'IDLE_EYE' || deviceState === 'WAKE_ANIMATION') && isIdleEnabled) {
             if (now >= st.nextBlinkMs && !st.blinking) {
               st.blinking = true;
               st.blinkStartMs = now;
@@ -158,8 +152,8 @@ export const OledViewport: React.FC<OledViewportProps> = ({
                 st.targetGazeX = 0;
                 st.targetGazeY = 0;
               } else {
-                st.targetGazeX = (Math.random() * 1.7 - 0.85);
-                st.targetGazeY = (Math.random() * 0.9 - 0.45);
+                st.targetGazeX = Math.random() * 1.7 - 0.85;
+                st.targetGazeY = Math.random() * 0.9 - 0.45;
               }
               st.nextSaccadeMs = now + 900 + Math.random() * 2300;
             }
@@ -197,14 +191,14 @@ export const OledViewport: React.FC<OledViewportProps> = ({
           }
 
           if (deviceState === 'CUSTOM_DISPLAY' && displayMode !== 'EYE') {
-            st.scrollOffset += (settings.scrollSpeed * 0.85) * (dt / 16.67);
-            st.animPhase += (0.06 * (settings.animationSpeed / 5)) * (dt / 16.67);
+            st.scrollOffset += settings.scrollSpeed * 0.85 * (dt / 16.67);
+            st.animPhase += 0.08 * (settings.animationSpeed / 5) * (dt / 16.67);
             drawCustomOledMode(ctx, displayMode, {
               text: customText,
               align: textAlign,
               scrollOffset: st.scrollOffset,
               bitmapBytes,
-              animName: activeAnim,
+              builtinAnim,
               animPhase: st.animPhase,
               contrast: settings.oledContrast,
             });
@@ -231,6 +225,7 @@ export const OledViewport: React.FC<OledViewportProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [
     expression,
+    isIdleEnabled,
     deviceState,
     displayMode,
     manualGazeX,
@@ -238,57 +233,38 @@ export const OledViewport: React.FC<OledViewportProps> = ({
     customText,
     textAlign,
     bitmapBytes,
-    activeAnim,
+    builtinAnim,
     settings.animationSpeed,
     settings.oledContrast,
     settings.scrollSpeed,
   ]);
 
-  const stateReadable =
-    deviceState === 'LOW_POWER_SLEEP'
-      ? 'Low-Power Sleep (OLED Off)'
-      : deviceState === 'SLEEP_ANIMATION'
-        ? 'Entering Sleep'
-        : deviceState === 'WAKE_ANIMATION'
-          ? 'Waking Up'
-          : deviceState === 'CUSTOM_DISPLAY'
-            ? `Custom Display (${displayMode})`
-            : 'Idle Robotic Eye';
-
   return (
     <section
       aria-label="Live 128 by 64 OLED hardware viewport"
-      className="rounded-2xl border border-[#1E2534] bg-[#11151E] p-5"
+      className="rounded-[28px] border border-[#D0D0D0] bg-white p-5 dark:border-[#262626] dark:bg-[#0A0A0A]"
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold text-slate-100">
-            SSD1306 128 × 64 Monochrome OLED
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
-            <span>GPIO 21 SDA</span>
-            <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
-            <span>GPIO 22 SCL</span>
-            <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
-            <span>{stateReadable}</span>
+          <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+            OLED 128×64
+          </p>
+          <p className="mt-0.5 font-mono text-xs text-[#0A0A0A] dark:text-white tabular-nums">
+            {deviceState}
           </p>
         </div>
 
-        <div className="text-right font-mono text-xs text-slate-400 tabular-nums">
-          <span>{batteryPercent}%</span>
-          <span className="mx-1.5 text-slate-600" aria-hidden="true">·</span>
-          <span>{(batteryMv / 1000).toFixed(2)}V</span>
-        </div>
+        <DotGrid5x5 status={connectionStatus} size={28} />
       </div>
 
-      {/* Physical OLED module bezel */}
+      {/* Physical pure black SSD1306 viewport */}
       <button
         type="button"
         onClick={onTapOled}
         title="Tap display to blink or wake MiniCast"
-        className="group relative block w-full overflow-hidden rounded-xl border border-[#263044] bg-[#04060A] p-3 text-left transition-colors hover:border-cyan-400/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400"
+        className="group relative block w-full overflow-hidden rounded-[22px] border border-[#D0D0D0] bg-black p-3 text-left transition-colors duration-200 hover:border-[#0A0A0A] dark:border-[#262626] dark:hover:border-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D71921]"
       >
-        <div className="relative aspect-[2/1] w-full overflow-hidden rounded-lg bg-[#04060A]">
+        <div className="relative aspect-[2/1] w-full overflow-hidden rounded-[14px] bg-black">
           <canvas
             ref={canvasRef}
             width={OLED_WIDTH}
@@ -302,34 +278,31 @@ export const OledViewport: React.FC<OledViewportProps> = ({
               className="pointer-events-none absolute inset-0 opacity-20"
               style={{
                 backgroundImage:
-                  'linear-gradient(to right, rgba(255,255,255,0.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.18) 1px, transparent 1px)',
+                  'linear-gradient(to right, rgba(255,255,255,0.22) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.22) 1px, transparent 1px)',
                 backgroundSize: 'calc(100% / 128) calc(100% / 64)',
               }}
             />
           )}
           {deviceState === 'LOW_POWER_SLEEP' && (
-            <div className="absolute inset-0 flex items-center justify-center bg-[#04060A]/60">
-              <span className="text-xs font-medium text-slate-400">
-                Display powered down · Tap or send Wake to resume
+            <div className="absolute inset-0 flex items-center justify-center bg-black/70">
+              <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#8C8C8C]">
+                OLED SLEEP · TAP TO WAKE
               </span>
             </div>
           )}
         </div>
       </button>
 
-      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-        <span className="tabular-nums">
-          Link:{' '}
-          <strong className={connectionStatus === 'CONNECTED' ? 'font-medium text-cyan-300' : 'font-medium text-slate-200'}>
-            {connectionStatus === 'CONNECTED'
-              ? `${settings.deviceName} (SPP)`
-              : connectionStatus === 'PAIRING'
-                ? 'Pairing SPP...'
-                : 'Local Preview (Disconnected)'}
-          </strong>
+      <div className="mt-4 flex items-center justify-between gap-2 font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6E6E] dark:text-[#8C8C8C] tabular-nums">
+        <span>
+          {connectionStatus === 'CONNECTED'
+            ? settings.deviceName
+            : connectionStatus === 'PAIRING'
+              ? 'PAIRING...'
+              : 'SIMULATOR'}
         </span>
-        <span className="font-mono text-[11px] text-slate-500 tabular-nums">
-          Expression: {expression}
+        <span className="text-[#0A0A0A] dark:text-white">
+          {displayMode === 'EYE' ? expression : displayMode}
         </span>
       </div>
     </section>

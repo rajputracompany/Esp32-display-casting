@@ -1,35 +1,21 @@
 package com.minicast.app.eye
 
-import com.minicast.app.bluetooth.FaceMood
+import com.minicast.app.bluetooth.EyeExpression
 
-enum class FaceButtonAction {
-    HAPPY,
-    SAD,
-    ANGRY,
-    SLEEPY,
-    SURPRISED,
-    LOVE,
-    LOOK_LEFT,
-    LOOK_RIGHT,
-    BLINK
-}
-
-data class FaceButtonSpec(
-    val action: FaceButtonAction,
-    val label: String,
-    val mood: FaceMood? = null
+data class ExpressionPreset(
+    val expression: EyeExpression,
+    val title: String
 )
 
 class ExpressionManager {
-    val gridButtons: List<FaceButtonSpec> = listOf(
-        FaceButtonSpec(FaceButtonAction.HAPPY, "HAPPY", FaceMood.HAPPY),
-        FaceButtonSpec(FaceButtonAction.SAD, "SAD", FaceMood.SAD),
-        FaceButtonSpec(FaceButtonAction.ANGRY, "ANGRY", FaceMood.ANGRY),
-        FaceButtonSpec(FaceButtonAction.SLEEPY, "SLEEPY", FaceMood.SLEEPY),
-        FaceButtonSpec(FaceButtonAction.SURPRISED, "SURPRISED", FaceMood.SURPRISED),
-        FaceButtonSpec(FaceButtonAction.LOVE, "LOVE", FaceMood.LOVE),
-        FaceButtonSpec(FaceButtonAction.LOOK_LEFT, "LOOK LEFT"),
-        FaceButtonSpec(FaceButtonAction.LOOK_RIGHT, "LOOK RIGHT"),
-        FaceButtonSpec(FaceButtonAction.BLINK, "BLINK")
+    val allExpressions: List<ExpressionPreset> = listOf(
+        ExpressionPreset(EyeExpression.NEUTRAL, "NEUTRAL"),
+        ExpressionPreset(EyeExpression.HAPPY, "HAPPY"),
+        ExpressionPreset(EyeExpression.EXCITED, "EXCITED"),
+        ExpressionPreset(EyeExpression.CURIOUS, "CURIOUS"),
+        ExpressionPreset(EyeExpression.SLEEPY, "SLEEPY"),
+        ExpressionPreset(EyeExpression.SURPRISED, "SURPRISED"),
+        ExpressionPreset(EyeExpression.SAD, "SAD"),
+        ExpressionPreset(EyeExpression.ANGRY, "ANGRY")
     )
 }

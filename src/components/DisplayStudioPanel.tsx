@@ -1,19 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Eraser, Pencil, Trash2, Upload } from 'lucide-react';
 import {
-  Eraser,
-  Film,
-  Image as ImageIcon,
-  Pencil,
-  Play,
-  RotateCcw,
-  Save,
-  Send,
-  Square,
-  Trash2,
-  Type,
-  Upload,
-} from 'lucide-react';
-import {
+  BUILTIN_ANIMS,
   bytesToHex,
   convertImageDataTo1Bit,
   crc32Hex,
@@ -25,52 +13,44 @@ import {
 } from '../engine/oledEngine';
 import {
   BuiltinAnimation,
-  EyeExpression,
   MiniCastSettings,
   SavedArtwork,
   TextAlignment,
 } from '../types/minicast';
+import { DotGridLoader } from './NothingPrimitives';
 
-type StudioTab = 'text' | 'image' | 'pixel' | 'animation';
+type StudioMode = 'text' | 'image' | 'pixel' | 'anim';
 
 interface DisplayStudioPanelProps {
   settings: MiniCastSettings;
   transferProgress: number | null;
   onSendStaticText: (text: string, align: TextAlignment) => void;
   onSendScrollText: (text: string) => void;
-  onClearScreen: () => void;
   onTransmitBitmap: (bytes: Uint8Array, label: string) => Promise<void>;
-  onStartAnimation: (anim: BuiltinAnimation) => void;
-  onStopAnimation: () => void;
-  onRunExpressionStep: (expr: EyeExpression) => void;
+  onStartAnim: (anim: BuiltinAnimation) => void;
+  onStopAnim: () => void;
+  onClearScreen: () => void;
 }
 
 const ARTWORK_STORAGE_KEY = 'minicast_saved_pixel_art_v1';
 
-const BUILTIN_ANIMATIONS: Array<{ id: BuiltinAnimation; label: string; desc: string }> = [
-  { id: 'ORB', label: 'Orbital Pulse', desc: 'Smooth orbital sphere with concentric ring' },
-  { id: 'HEARTBEAT', label: 'Heartbeat ECG', desc: 'Live telemetry waveform across 128px' },
-  { id: 'AUDIO_BARS', label: 'Spectrum Bars', desc: '16-band reactive OLED bar analyzer' },
-  { id: 'STARFIELD', label: 'Starfield Warp', desc: 'Multi-speed parallax pixel starfield' },
-];
-
-function createPresetGrid(kind: 'robot' | 'heart' | 'wifi'): Uint8Array {
+function createPresetGrid(kind: 'robot' | 'heart' | 'dot'): Uint8Array {
   const g = new Uint8Array(OLED_WIDTH * OLED_HEIGHT);
   const setPx = (x: number, y: number) => {
     if (x >= 0 && x < OLED_WIDTH && y >= 0 && y < OLED_HEIGHT) g[y * OLED_WIDTH + x] = 1;
   };
   if (kind === 'robot') {
-    for (let x = 28; x < 100; x++) {
+    for (let x = 32; x < 96; x++) {
       setPx(x, 12);
       setPx(x, 52);
     }
     for (let y = 12; y <= 52; y++) {
-      setPx(28, y);
-      setPx(99, y);
+      setPx(32, y);
+      setPx(95, y);
     }
     for (let y = 24; y <= 34; y++) {
-      for (let x = 42; x <= 52; x++) setPx(x, y);
-      for (let x = 76; x <= 86; x++) setPx(x, y);
+      for (let x = 44; x <= 54; x++) setPx(x, y);
+      for (let x = 74; x <= 84; x++) setPx(x, y);
     }
     for (let x = 48; x <= 80; x += 2) setPx(x, 43);
   } else if (kind === 'heart') {
@@ -83,13 +63,16 @@ function createPresetGrid(kind: 'robot' | 'heart' | 'wifi'): Uint8Array {
       }
     }
   } else {
-    for (let r = 8; r <= 32; r += 8) {
-      for (let a = -0.85; a <= 0.85; a += 0.03) {
-        setPx(Math.round(64 + Math.sin(a) * r), Math.round(48 - Math.cos(a) * r));
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < 5; col++) {
+        const cx = 44 + col * 10;
+        const cy = 12 + row * 10;
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            if (dx * dx + dy * dy <= 5) setPx(cx + dx, cy + dy);
+          }
+        }
       }
-    }
-    for (let y = 46; y <= 52; y++) {
-      for (let x = 61; x <= 67; x++) setPx(x, y);
     }
   }
   return g;
@@ -100,20 +83,19 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
   transferProgress,
   onSendStaticText,
   onSendScrollText,
-  onClearScreen,
   onTransmitBitmap,
-  onStartAnimation,
-  onStopAnimation,
-  onRunExpressionStep,
+  onStartAnim,
+  onStopAnim,
+  onClearScreen,
 }) => {
-  const [activeTab, setActiveTab] = useState<StudioTab>('text');
+  const [mode, setMode] = useState<StudioMode>('text');
 
   // Text Studio state
-  const [textInput, setTextInput] = useState('MiniCast Ready');
-  const [textAlign, setTextAlign] = useState<TextAlignment>('CENTER');
-  const [isScrolling, setIsScrolling] = useState(false);
+  const [message, setMessage] = useState('MINICAST READY');
+  const [align, setAlign] = useState<TextAlignment>('CENTER');
+  const [scrollMode, setScrollMode] = useState(false);
 
-  // Image Studio state
+  // 1-bit Image Converter state
   const [sourceImgUrl, setSourceImgUrl] = useState<string | null>(null);
   const [threshold, setThreshold] = useState(128);
   const [contrast, setContrast] = useState(1.15);
@@ -122,11 +104,11 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
   const [convertedBytes, setConvertedBytes] = useState<Uint8Array | null>(null);
   const imgPreviewRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Pixel Art Studio state
+  // Pixel Art Editor state
   const [pixelGrid, setPixelGrid] = useState<Uint8Array>(() => createPresetGrid('robot'));
   const [pixelTool, setPixelTool] = useState<'draw' | 'erase'>('draw');
   const [isDrawing, setIsDrawing] = useState(false);
-  const [artworkName, setArtworkName] = useState('Bot Face');
+  const [artworkName, setArtworkName] = useState('BOT 01');
   const [savedArtworks, setSavedArtworks] = useState<SavedArtwork[]>(() => {
     try {
       const raw = localStorage.getItem(ARTWORK_STORAGE_KEY);
@@ -137,11 +119,6 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
   });
   const pixelCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Animation Sequence Builder state
-  const [sequence, setSequence] = useState<EyeExpression[]>(['HAPPY', 'CURIOUS', 'SURPRISED', 'NEUTRAL']);
-  const [isRunningSeq, setIsRunningSeq] = useState(false);
-
-  // Convert uploaded image to 128x64 monochrome buffer
   useEffect(() => {
     if (!sourceImgUrl) return;
     const img = new Image();
@@ -167,9 +144,9 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
       if (pCanvas) {
         const pctx = pCanvas.getContext('2d');
         if (pctx) {
-          pctx.fillStyle = '#04060A';
+          pctx.fillStyle = '#000000';
           pctx.fillRect(0, 0, OLED_WIDTH, OLED_HEIGHT);
-          pctx.fillStyle = '#22D3EE';
+          pctx.fillStyle = '#FFFFFF';
           const grid = unpackBitmapToGrid(packed);
           for (let y = 0; y < OLED_HEIGHT; y++) {
             for (let x = 0; x < OLED_WIDTH; x++) {
@@ -182,33 +159,20 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
     img.src = sourceImgUrl;
   }, [sourceImgUrl, threshold, contrast, invertImg, ditherImg]);
 
-  // Draw Pixel Art Editor canvas
   useEffect(() => {
     const c = pixelCanvasRef.current;
     if (!c) return;
     const ctx = c.getContext('2d');
     if (!ctx) return;
-    ctx.fillStyle = '#04060A';
+    ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, OLED_WIDTH, OLED_HEIGHT);
-    ctx.fillStyle = '#22D3EE';
+    ctx.fillStyle = '#FFFFFF';
     for (let y = 0; y < OLED_HEIGHT; y++) {
       for (let x = 0; x < OLED_WIDTH; x++) {
         if (pixelGrid[y * OLED_WIDTH + x]) ctx.fillRect(x, y, 1, 1);
       }
     }
-  }, [pixelGrid, activeTab]);
-
-  // Sequence runner
-  useEffect(() => {
-    if (!isRunningSeq || sequence.length === 0) return;
-    let idx = 0;
-    onRunExpressionStep(sequence[0]);
-    const timer = window.setInterval(() => {
-      idx = (idx + 1) % sequence.length;
-      onRunExpressionStep(sequence[idx]);
-    }, 1500);
-    return () => window.clearInterval(timer);
-  }, [isRunningSeq, sequence, onRunExpressionStep]);
+  }, [pixelGrid, mode]);
 
   const paintAtEvent = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = pixelCanvasRef.current;
@@ -229,16 +193,16 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
     const packed = packGridToBitmap(pixelGrid);
     const item: SavedArtwork = {
       id: `${Date.now()}`,
-      name: artworkName.trim() || 'Untitled',
+      name: artworkName.trim() || 'UNTITLED',
       createdAt: new Date().toLocaleTimeString(),
       bitmapHex: bytesToHex(packed),
     };
-    const next = [item, ...savedArtworks].slice(0, 8);
+    const next = [item, ...savedArtworks].slice(0, 6);
     setSavedArtworks(next);
     try {
       localStorage.setItem(ARTWORK_STORAGE_KEY, JSON.stringify(next));
     } catch {
-      // Ignore storage quota errors
+      // Ignore quota errors
     }
   };
 
@@ -248,153 +212,129 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
     try {
       localStorage.setItem(ARTWORK_STORAGE_KEY, JSON.stringify(next));
     } catch {
-      // Ignore storage quota errors
+      // Ignore quota errors
     }
   };
 
   return (
-    <div className="space-y-5">
-      {/* Studio Sub-navigation */}
-      <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#1E2534] bg-[#0D1119] p-1 sm:grid-cols-4">
+    <div className="space-y-4">
+      {/* 4-Tab Monochrome Pill Switcher (TEXT / IMAGE / PIXEL / ANIM) */}
+      <div className="grid grid-cols-4 gap-1 rounded-full border border-[#D0D0D0] bg-white p-1 dark:border-[#262626] dark:bg-[#0A0A0A]">
         {(
           [
-            { id: 'text', label: 'Text Studio', icon: Type },
-            { id: 'image', label: 'Image Studio', icon: ImageIcon },
-            { id: 'pixel', label: 'Pixel Art', icon: Pencil },
-            { id: 'animation', label: 'Animation', icon: Film },
+            { id: 'text', label: 'Text' },
+            { id: 'image', label: 'Image' },
+            { id: 'pixel', label: 'Pixel' },
+            { id: 'anim', label: 'Anim' },
           ] as const
-        ).map(({ id, label, icon: Icon }) => {
-          const active = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setActiveTab(id)}
-              className={`flex min-h-[42px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                active
-                  ? 'bg-[#171C28] text-cyan-300 shadow-sm'
-                  : 'text-slate-400 hover:text-slate-100'
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5 shrink-0" />
-              {label}
-            </button>
-          );
-        })}
+        ).map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setMode(item.id)}
+            className={`min-h-[42px] rounded-full font-mono text-[11px] uppercase tracking-[0.12em] transition-colors duration-150 ${
+              mode === item.id
+                ? 'bg-[#0A0A0A] text-white dark:bg-white dark:text-black'
+                : 'text-[#6E6E6E] hover:text-[#0A0A0A] dark:text-[#8C8C8C] dark:hover:text-white'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
       </div>
 
       {/* TEXT STUDIO */}
-      {activeTab === 'text' && (
-        <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] p-5 space-y-4">
-          <div>
-            <h3 className="text-base font-semibold text-slate-100">Text Studio</h3>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Send static or scrolling messages to the 128 × 64 OLED. Automatically returns to the eye after {settings.customDisplayTimeoutSec}s.
-            </p>
-          </div>
-
-          <div>
-            <label htmlFor="oled-text-input" className="block text-xs font-medium text-slate-300">
-              Display Message
-            </label>
-            <input
-              id="oled-text-input"
-              type="text"
-              maxLength={80}
-              value={textInput}
-              onChange={(e) => setTextInput(e.target.value)}
-              placeholder="Enter text for MiniCast OLED..."
-              className="mt-1.5 w-full rounded-xl border border-[#232B3D] bg-[#0B0E14] px-3.5 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      {mode === 'text' && (
+        <div className="rounded-[28px] border border-[#D0D0D0] bg-white p-6 dark:border-[#262626] dark:bg-[#0A0A0A] space-y-5">
+          <div className="flex items-center justify-between">
             <div>
-              <span className="block text-xs font-medium text-slate-300">Alignment</span>
-              <div className="mt-1.5 grid grid-cols-3 gap-1.5">
-                {(['LEFT', 'CENTER', 'RIGHT'] as TextAlignment[]).map((align) => (
-                  <button
-                    key={align}
-                    type="button"
-                    disabled={isScrolling}
-                    onClick={() => setTextAlign(align)}
-                    className={`min-h-[40px] rounded-lg border text-xs font-medium transition-colors disabled:opacity-40 ${
-                      textAlign === align
-                        ? 'border-cyan-400 bg-cyan-400/10 text-cyan-300'
-                        : 'border-[#232B3D] bg-[#0D1119] text-slate-300'
-                    }`}
-                  >
-                    {align[0] + align.slice(1).toLowerCase()}
-                  </button>
-                ))}
-              </div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                OLED TEXT
+              </p>
+              <h2 className="mt-1 font-dot text-lg text-[#0A0A0A] dark:text-white">
+                TEXT CAST
+              </h2>
             </div>
 
-            <div>
-              <span className="block text-xs font-medium text-slate-300">Motion Mode</span>
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setIsScrolling(false)}
-                  className={`min-h-[40px] rounded-lg border text-xs font-medium transition-colors ${
-                    !isScrolling
-                      ? 'border-cyan-400 bg-cyan-400/10 text-cyan-300'
-                      : 'border-[#232B3D] bg-[#0D1119] text-slate-300'
-                  }`}
-                >
-                  Static
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsScrolling(true)}
-                  className={`min-h-[40px] rounded-lg border text-xs font-medium transition-colors ${
-                    isScrolling
-                      ? 'border-cyan-400 bg-cyan-400/10 text-cyan-300'
-                      : 'border-[#232B3D] bg-[#0D1119] text-slate-300'
-                  }`}
-                >
-                  Scrolling
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() =>
-                isScrolling ? onSendScrollText(textInput) : onSendStaticText(textInput, textAlign)
-              }
-              className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-cyan-400 px-5 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-300 whitespace-nowrap"
-            >
-              <Send className="h-4 w-4" />
-              Send to OLED
-            </button>
             <button
               type="button"
               onClick={onClearScreen}
-              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-[#232B3D] bg-[#0D1119] px-4 py-2 text-sm font-medium text-slate-200 transition-colors hover:border-slate-500 whitespace-nowrap"
+              className="min-h-[40px] rounded-full border border-[#D0D0D0] px-4 font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6E6E] transition-colors duration-150 hover:border-[#0A0A0A] hover:text-[#0A0A0A] dark:border-[#262626] dark:text-[#8C8C8C] dark:hover:border-white dark:hover:text-white"
             >
-              <RotateCcw className="h-4 w-4" />
-              Return to Eye
+              Clear
             </button>
           </div>
+
+          <textarea
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            rows={3}
+            maxLength={120}
+            placeholder="TYPE MESSAGE"
+            className="w-full rounded-[22px] border border-[#D0D0D0] bg-[#F2F2F2] p-4 font-mono text-sm text-[#0A0A0A] placeholder:text-[#6E6E6E] focus:border-[#0A0A0A] focus:outline-none dark:border-[#262626] dark:bg-black dark:text-white dark:placeholder:text-[#8C8C8C] dark:focus:border-white"
+          />
+
+          <div className="grid grid-cols-3 gap-2">
+            {(['LEFT', 'CENTER', 'RIGHT'] as const).map((entry) => {
+              const active = align === entry && !scrollMode;
+              return (
+                <button
+                  key={entry}
+                  type="button"
+                  onClick={() => setAlign(entry)}
+                  className={`min-h-[40px] rounded-full border font-mono text-[11px] uppercase tracking-[0.12em] transition-colors duration-150 ${
+                    active
+                      ? 'border-[#0A0A0A] bg-[#0A0A0A] text-white dark:border-white dark:bg-white dark:text-black'
+                      : 'border-[#D0D0D0] text-[#6E6E6E] hover:text-[#0A0A0A] dark:border-[#262626] dark:text-[#8C8C8C] dark:hover:text-white'
+                  }`}
+                >
+                  {entry}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-4 border-t border-[#D0D0D0] pt-4 dark:border-[#262626]">
+            <span className="font-mono text-xs uppercase tracking-[0.12em] text-[#0A0A0A] dark:text-white">
+              Scroll Mode
+            </span>
+            <input
+              type="checkbox"
+              checked={scrollMode}
+              onChange={(e) => setScrollMode(e.target.checked)}
+              className="h-4 w-4"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (scrollMode) onSendScrollText(message);
+              else onSendStaticText(message, align);
+            }}
+            className="min-h-[48px] w-full rounded-full bg-[#D71921] px-5 font-mono text-xs uppercase tracking-[0.14em] text-white transition-opacity duration-150 hover:opacity-90"
+          >
+            {scrollMode ? 'Scroll' : 'Send'}
+          </button>
         </div>
       )}
 
-      {/* IMAGE STUDIO */}
-      {activeTab === 'image' && (
-        <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] p-5 space-y-4">
+      {/* 1-BIT IMAGE CONVERTER */}
+      {mode === 'image' && (
+        <div className="rounded-[28px] border border-[#D0D0D0] bg-white p-5 dark:border-[#262626] dark:bg-[#0A0A0A] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-slate-100">Image Studio (1-Bit Monochrome)</h3>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Resizes to 128 × 64, packs 1,024 bytes, validates CRC32, and streams 16 verified SPP chunks.
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                128 × 64 MONOCHROME
               </p>
+              <h2 className="mt-1 font-dot text-lg text-[#0A0A0A] dark:text-white">
+                IMAGE CAST
+              </h2>
             </div>
-            <label className="flex min-h-[42px] cursor-pointer items-center gap-2 rounded-xl border border-cyan-400/50 bg-cyan-400/10 px-4 py-2 text-xs font-semibold text-cyan-300 transition-colors hover:bg-cyan-400/20 whitespace-nowrap">
-              <Upload className="h-4 w-4" />
-              Choose Image
+
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border border-[#0A0A0A] px-4 font-mono text-xs uppercase tracking-[0.12em] text-[#0A0A0A] transition-colors duration-150 hover:bg-[#0A0A0A] hover:text-white dark:border-white dark:text-white dark:hover:bg-white dark:hover:text-black whitespace-nowrap">
+              <Upload className="h-3.5 w-3.5" />
+              Upload
               <input
                 type="file"
                 accept="image/*"
@@ -413,7 +353,7 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
 
           {sourceImgUrl ? (
             <>
-              <div className="aspect-[2/1] w-full overflow-hidden rounded-xl border border-[#263044] bg-[#04060A] p-2">
+              <div className="aspect-[2/1] w-full overflow-hidden rounded-[20px] border border-[#D0D0D0] bg-black p-2 dark:border-[#262626]">
                 <canvas
                   ref={imgPreviewRef}
                   width={OLED_WIDTH}
@@ -425,9 +365,9 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-300">Threshold</span>
-                    <span className="font-mono text-cyan-300 tabular-nums">{threshold}</span>
+                  <div className="flex justify-between font-mono text-[11px] uppercase tracking-[0.1em]">
+                    <span className="text-[#6E6E6E] dark:text-[#8C8C8C]">Threshold</span>
+                    <span className="tabular-nums text-[#0A0A0A] dark:text-white">{threshold}</span>
                   </div>
                   <input
                     type="range"
@@ -435,13 +375,13 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
                     max={232}
                     value={threshold}
                     onChange={(e) => setThreshold(Number(e.target.value))}
-                    className="mt-1.5 w-full accent-cyan-400"
+                    className="mt-2 w-full"
                   />
                 </div>
                 <div>
-                  <div className="flex justify-between text-xs">
-                    <span className="text-slate-300">Contrast</span>
-                    <span className="font-mono text-cyan-300 tabular-nums">{contrast.toFixed(2)}×</span>
+                  <div className="flex justify-between font-mono text-[11px] uppercase tracking-[0.1em]">
+                    <span className="text-[#6E6E6E] dark:text-[#8C8C8C]">Contrast</span>
+                    <span className="tabular-nums text-[#0A0A0A] dark:text-white">{contrast.toFixed(2)}×</span>
                   </div>
                   <input
                     type="range"
@@ -450,110 +390,107 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
                     step={0.05}
                     value={contrast}
                     onChange={(e) => setContrast(Number(e.target.value))}
-                    className="mt-1.5 w-full accent-cyan-400"
+                    className="mt-2 w-full"
                   />
                 </div>
               </div>
 
-              {settings.isAdvancedMode && (
-                <div className="flex flex-wrap gap-4 text-xs text-slate-300">
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={ditherImg}
-                      onChange={(e) => setDitherImg(e.target.checked)}
-                      className="accent-cyan-400"
-                    />
-                    Floyd-Steinberg Dithering
-                  </label>
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={invertImg}
-                      onChange={(e) => setInvertImg(e.target.checked)}
-                      className="accent-cyan-400"
-                    />
-                    Invert Pixels
-                  </label>
-                  {convertedBytes && (
-                    <span className="font-mono text-slate-400 tabular-nums">
-                      CRC32: {crc32Hex(convertedBytes)} · 1024 B
-                    </span>
-                  )}
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-4 font-mono text-[11px] uppercase tracking-[0.1em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={ditherImg}
+                    onChange={(e) => setDitherImg(e.target.checked)}
+                  />
+                  Dither
+                </label>
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={invertImg}
+                    onChange={(e) => setInvertImg(e.target.checked)}
+                  />
+                  Invert
+                </label>
+                {settings.isAdvancedMode && convertedBytes && (
+                  <span className="tabular-nums">CRC {crc32Hex(convertedBytes)}</span>
+                )}
+              </div>
 
               {transferProgress !== null && (
                 <div className="space-y-1">
-                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#0B0E14]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#D0D0D0] dark:bg-[#262626]">
                     <div
-                      className="h-full bg-cyan-400 transition-all duration-100"
+                      className="h-full bg-[#D71921] transition-all duration-100"
                       style={{ width: `${Math.round(transferProgress * 100)}%` }}
                     />
                   </div>
-                  <p className="font-mono text-xs text-slate-400 tabular-nums">
-                    Transmitting chunks: {Math.round(transferProgress * 100)}%
+                  <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6E6E] dark:text-[#8C8C8C] tabular-nums">
+                    TX {Math.round(transferProgress * 100)}%
                   </p>
                 </div>
               )}
 
-              <button
-                type="button"
-                disabled={!convertedBytes || transferProgress !== null}
-                onClick={() => convertedBytes && onTransmitBitmap(convertedBytes, 'Uploaded Image')}
-                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-cyan-400 px-5 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-cyan-300 disabled:opacity-50"
-              >
-                <Send className="h-4 w-4" />
-                Cast Monochrome Image
-              </button>
+              <div className="flex flex-wrap gap-2.5">
+                <button
+                  type="button"
+                  disabled={!convertedBytes || transferProgress !== null}
+                  onClick={() => convertedBytes && onTransmitBitmap(convertedBytes, '1-Bit Image')}
+                  className="min-h-[48px] flex-1 rounded-full bg-[#D71921] px-5 font-mono text-xs uppercase tracking-[0.14em] text-white transition-opacity duration-150 hover:opacity-90 disabled:opacity-40"
+                >
+                  Cast Image
+                </button>
+                <button
+                  type="button"
+                  onClick={onClearScreen}
+                  className="min-h-[48px] rounded-full border border-[#D0D0D0] px-5 font-mono text-xs uppercase tracking-[0.14em] text-[#6E6E6E] transition-colors duration-150 hover:border-[#0A0A0A] hover:text-[#0A0A0A] dark:border-[#262626] dark:text-[#8C8C8C] dark:hover:border-white dark:hover:text-white"
+                >
+                  Clear
+                </button>
+              </div>
             </>
           ) : (
-            <div className="rounded-xl border border-dashed border-[#263044] bg-[#0B0E14] px-6 py-10 text-center">
-              <p className="text-sm font-medium text-slate-200">No image selected</p>
-              <p className="mt-1 text-xs text-slate-400">
-                Upload any PNG, JPG, or icon to convert and preview it at native 128 × 64 OLED resolution.
+            <div className="flex flex-col items-center gap-3 rounded-[20px] border border-dashed border-[#D0D0D0] bg-[#F2F2F2] px-6 py-10 text-center dark:border-[#262626] dark:bg-black">
+              <DotGridLoader size={30} />
+              <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#0A0A0A] dark:text-white">
+                NO IMAGE
+              </p>
+              <p className="text-xs text-[#6E6E6E] dark:text-[#8C8C8C]">
+                Pick a PNG or JPG to dither to 1-bit 128×64 OLED.
               </p>
             </div>
           )}
         </div>
       )}
 
-      {/* PIXEL ART STUDIO */}
-      {activeTab === 'pixel' && (
-        <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] p-5 space-y-4">
+      {/* PIXEL ART EDITOR */}
+      {mode === 'pixel' && (
+        <div className="rounded-[28px] border border-[#D0D0D0] bg-white p-5 dark:border-[#262626] dark:bg-[#0A0A0A] space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-base font-semibold text-slate-100">128 × 64 Pixel Art Studio</h3>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Draw pixel-by-pixel directly onto the monochrome frame buffer.
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                128 × 64 CANVAS
               </p>
+              <h2 className="mt-1 font-dot text-lg text-[#0A0A0A] dark:text-white">
+                PIXEL ART
+              </h2>
             </div>
-            <div className="flex items-center gap-1.5 text-xs">
-              <button
-                type="button"
-                onClick={() => setPixelGrid(createPresetGrid('robot'))}
-                className="rounded-lg border border-[#232B3D] bg-[#0D1119] px-2.5 py-1.5 text-slate-300 hover:border-cyan-400/50"
-              >
-                Bot
-              </button>
-              <button
-                type="button"
-                onClick={() => setPixelGrid(createPresetGrid('heart'))}
-                className="rounded-lg border border-[#232B3D] bg-[#0D1119] px-2.5 py-1.5 text-slate-300 hover:border-cyan-400/50"
-              >
-                Heart
-              </button>
-              <button
-                type="button"
-                onClick={() => setPixelGrid(createPresetGrid('wifi'))}
-                className="rounded-lg border border-[#232B3D] bg-[#0D1119] px-2.5 py-1.5 text-slate-300 hover:border-cyan-400/50"
-              >
-                Signal
-              </button>
+
+            <div className="flex items-center gap-1.5">
+              {(['robot', 'heart', 'dot'] as const).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setPixelGrid(createPresetGrid(preset))}
+                  className="min-h-[36px] rounded-full border border-[#D0D0D0] px-3 font-mono text-[10px] uppercase tracking-[0.12em] text-[#0A0A0A] transition-colors duration-150 hover:border-[#0A0A0A] dark:border-[#262626] dark:text-white dark:hover:border-white"
+                >
+                  {preset}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="aspect-[2/1] w-full overflow-hidden rounded-xl border border-[#263044] bg-[#04060A] p-2">
+          <div className="aspect-[2/1] w-full overflow-hidden rounded-[20px] border border-[#D0D0D0] bg-black p-2 dark:border-[#262626]">
             <canvas
               ref={pixelCanvasRef}
               width={OLED_WIDTH}
@@ -576,10 +513,10 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
             <button
               type="button"
               onClick={() => setPixelTool('draw')}
-              className={`flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3.5 text-xs font-medium ${
+              className={`flex min-h-[42px] items-center gap-1.5 rounded-full border px-4 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors duration-150 ${
                 pixelTool === 'draw'
-                  ? 'border-cyan-400 bg-cyan-400/10 text-cyan-300'
-                  : 'border-[#232B3D] bg-[#0D1119] text-slate-300'
+                  ? 'border-[#0A0A0A] bg-[#0A0A0A] text-white dark:border-white dark:bg-white dark:text-black'
+                  : 'border-[#D0D0D0] text-[#0A0A0A] dark:border-[#262626] dark:text-white'
               }`}
             >
               <Pencil className="h-3.5 w-3.5" />
@@ -588,10 +525,10 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
             <button
               type="button"
               onClick={() => setPixelTool('erase')}
-              className={`flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3.5 text-xs font-medium ${
+              className={`flex min-h-[42px] items-center gap-1.5 rounded-full border px-4 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors duration-150 ${
                 pixelTool === 'erase'
-                  ? 'border-cyan-400 bg-cyan-400/10 text-cyan-300'
-                  : 'border-[#232B3D] bg-[#0D1119] text-slate-300'
+                  ? 'border-[#0A0A0A] bg-[#0A0A0A] text-white dark:border-white dark:bg-white dark:text-black'
+                  : 'border-[#D0D0D0] text-[#0A0A0A] dark:border-[#262626] dark:text-white'
               }`}
             >
               <Eraser className="h-3.5 w-3.5" />
@@ -599,17 +536,15 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() =>
-                setPixelGrid((prev) => prev.map((v) => (v ? 0 : 1)))
-              }
-              className="min-h-[40px] rounded-lg border border-[#232B3D] bg-[#0D1119] px-3.5 text-xs font-medium text-slate-300 hover:border-slate-500"
+              onClick={() => setPixelGrid((prev) => prev.map((v) => (v ? 0 : 1)))}
+              className="min-h-[42px] rounded-full border border-[#D0D0D0] px-4 font-mono text-[11px] uppercase tracking-[0.12em] text-[#0A0A0A] transition-colors duration-150 hover:border-[#0A0A0A] dark:border-[#262626] dark:text-white dark:hover:border-white"
             >
               Invert
             </button>
             <button
               type="button"
               onClick={() => setPixelGrid(new Uint8Array(OLED_WIDTH * OLED_HEIGHT))}
-              className="min-h-[40px] rounded-lg border border-[#232B3D] bg-[#0D1119] px-3.5 text-xs font-medium text-slate-300 hover:border-slate-500"
+              className="min-h-[42px] rounded-full border border-[#D0D0D0] px-4 font-mono text-[11px] uppercase tracking-[0.12em] text-[#6E6E6E] transition-colors duration-150 hover:border-[#0A0A0A] hover:text-[#0A0A0A] dark:border-[#262626] dark:text-[#8C8C8C] dark:hover:border-white dark:hover:text-white"
             >
               Clear
             </button>
@@ -620,48 +555,48 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
               type="text"
               value={artworkName}
               onChange={(e) => setArtworkName(e.target.value)}
-              placeholder="Artwork title"
-              className="min-h-[42px] flex-1 rounded-xl border border-[#232B3D] bg-[#0B0E14] px-3 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+              placeholder="Title"
+              className="min-h-[44px] flex-1 rounded-full border border-[#D0D0D0] bg-[#F2F2F2] px-4 font-mono text-xs text-[#0A0A0A] focus:border-[#0A0A0A] focus:outline-none dark:border-[#262626] dark:bg-black dark:text-white dark:focus:border-white"
             />
             <button
               type="button"
               onClick={handleSaveArtwork}
-              className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#232B3D] bg-[#171C28] px-4 text-xs font-medium text-slate-200 hover:border-cyan-400/50"
+              className="min-h-[44px] rounded-full border border-[#D0D0D0] px-4 font-mono text-[11px] uppercase tracking-[0.12em] text-[#0A0A0A] transition-colors duration-150 hover:border-[#0A0A0A] dark:border-[#262626] dark:text-white dark:hover:border-white"
             >
-              <Save className="h-3.5 w-3.5" />
               Save
             </button>
             <button
               type="button"
               onClick={() => onTransmitBitmap(packGridToBitmap(pixelGrid), `Pixel Art (${artworkName})`)}
-              className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-cyan-400 px-4 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
+              className="min-h-[44px] rounded-full bg-[#D71921] px-5 font-mono text-xs uppercase tracking-[0.14em] text-white transition-opacity duration-150 hover:opacity-90"
             >
-              <Send className="h-3.5 w-3.5" />
-              Send to ライダ
+              Cast
             </button>
           </div>
 
           {savedArtworks.length > 0 && (
-            <div className="border-t border-[#1E2534] pt-3">
-              <p className="mb-2 text-xs font-medium text-slate-400">Saved Artwork</p>
+            <div className="border-t border-[#D0D0D0] pt-3 dark:border-[#262626]">
+              <p className="mb-2 font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                SAVED
+              </p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {savedArtworks.map((art) => (
                   <div
                     key={art.id}
-                    className="flex items-center justify-between rounded-xl border border-[#232B3D] bg-[#0D1119] px-3 py-2 text-xs"
+                    className="flex items-center justify-between rounded-full border border-[#D0D0D0] bg-[#F2F2F2] px-4 py-2 font-mono text-xs dark:border-[#262626] dark:bg-black"
                   >
                     <button
                       type="button"
                       onClick={() => setPixelGrid(unpackBitmapToGrid(hexToBytes(art.bitmapHex)))}
-                      className="truncate text-left font-medium text-slate-200 hover:text-cyan-300"
+                      className="truncate text-left text-[#0A0A0A] hover:underline dark:text-white"
                     >
-                      {art.name} · <span className="text-slate-500">{art.createdAt}</span>
+                      {art.name}
                     </button>
                     <button
                       type="button"
                       onClick={() => handleDeleteArtwork(art.id)}
                       aria-label={`Delete ${art.name}`}
-                      className="ml-2 text-slate-500 hover:text-rose-400"
+                      className="ml-2 text-[#6E6E6E] hover:text-[#D71921] dark:text-[#8C8C8C]"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -673,95 +608,39 @@ export const DisplayStudioPanel: React.FC<DisplayStudioPanelProps> = ({
         </div>
       )}
 
-      {/* ANIMATION STUDIO */}
-      {activeTab === 'animation' && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] p-5 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-semibold text-slate-100">Built-In OLED Animations</h3>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Hardware-rendered procedural animations executed directly on the ESP32.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={onStopAnimation}
-                className="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#232B3D] bg-[#0D1119] px-3 text-xs font-medium text-slate-200 hover:border-cyan-400/50"
-              >
-                <Square className="h-3.5 w-3.5" />
-                Return to Eye
-              </button>
+      {/* BUILT-IN OLED ANIMATIONS */}
+      {mode === 'anim' && (
+        <div className="rounded-[28px] border border-[#D0D0D0] bg-white p-6 dark:border-[#262626] dark:bg-[#0A0A0A] space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6E6E6E] dark:text-[#8C8C8C]">
+                BUILTIN
+              </p>
+              <h2 className="mt-1 font-dot text-lg text-[#0A0A0A] dark:text-white">
+                ANIMATIONS
+              </h2>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {BUILTIN_ANIMATIONS.map((anim) => (
-                <button
-                  key={anim.id}
-                  type="button"
-                  onClick={() => {
-                    setIsRunningSeq(false);
-                    onStartAnimation(anim.id);
-                  }}
-                  className="flex flex-col items-start rounded-xl border border-[#232B3D] bg-[#0D1119] p-3.5 text-left transition-colors hover:border-cyan-400/60"
-                >
-                  <span className="text-sm font-semibold text-slate-100">{anim.label}</span>
-                  <span className="mt-1 text-xs text-slate-400">{anim.desc}</span>
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              onClick={onStopAnim}
+              className="min-h-[40px] rounded-full border border-[#D0D0D0] px-4 font-mono text-[11px] uppercase tracking-[0.12em] text-[#0A0A0A] transition-colors duration-150 hover:border-[#0A0A0A] dark:border-[#262626] dark:text-white dark:hover:border-white"
+            >
+              Stop
+            </button>
           </div>
 
-          <div className="rounded-2xl border border-[#1E2534] bg-[#12161F] p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-semibold text-slate-100">Custom Expression Sequence</h3>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Chain emotional expressions into a rhythmic playback loop (1.5s per step).
-                </p>
-              </div>
+          <div className="grid grid-cols-2 gap-3">
+            {BUILTIN_ANIMS.map((anim) => (
               <button
+                key={anim.id}
                 type="button"
-                onClick={() => setIsRunningSeq((v) => !v)}
-                className={`flex min-h-[40px] items-center gap-2 rounded-xl px-4 text-xs font-semibold ${
-                  isRunningSeq
-                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                    : 'bg-cyan-400 text-slate-950'
-                }`}
+                onClick={() => onStartAnim(anim.id)}
+                className="min-h-[52px] rounded-full border border-[#D0D0D0] px-4 font-mono text-xs uppercase tracking-[0.14em] text-[#0A0A0A] transition-colors duration-150 hover:border-[#0A0A0A] dark:border-[#262626] dark:text-white dark:hover:border-white"
               >
-                {isRunningSeq ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                {isRunningSeq ? 'Stop Loop' : 'Play Sequence'}
+                {anim.label}
               </button>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {sequence.map((expr, i) => (
-                <button
-                  key={`${expr}-${i}`}
-                  type="button"
-                  title="Click to remove step"
-                  onClick={() => setSequence((prev) => prev.filter((_, idx) => idx !== i))}
-                  className="rounded-lg border border-[#232B3D] bg-[#0D1119] px-3 py-1.5 font-mono text-xs text-cyan-300 hover:border-rose-400/50 hover:text-rose-300"
-                >
-                  {i + 1}. {expr} ×
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {(['HAPPY', 'EXCITED', 'CURIOUS', 'SURPRISED', 'SLEEPY', 'SAD', 'ANGRY', 'NEUTRAL'] as EyeExpression[]).map(
-                (expr) => (
-                  <button
-                    key={expr}
-                    type="button"
-                    onClick={() => setSequence((prev) => [...prev.slice(-7), expr])}
-                    className="rounded-lg border border-[#232B3D] bg-[#171C28] px-2.5 py-1 text-xs text-slate-300 hover:border-cyan-400/50 hover:text-cyan-200"
-                  >
-                    + {expr[0] + expr.slice(1).toLowerCase()}
-                  </button>
-                )
-              )}
-            </div>
+            ))}
           </div>
         </div>
       )}

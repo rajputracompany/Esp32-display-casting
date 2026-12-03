@@ -23,7 +23,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,11 +36,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.minicast.app.bluetooth.ConnectionState
 import com.minicast.app.bluetooth.DeviceStatus
+import com.minicast.app.bluetooth.EyeExpression
 import com.minicast.app.bluetooth.MiniCastDevice
 import com.minicast.app.ui.components.DotGrid5x5
 import com.minicast.app.ui.components.DotGridLoader
 import com.minicast.app.ui.components.NothingMicroLabel
 import com.minicast.app.ui.components.NothingWidgetCard
+import com.minicast.app.ui.components.OledEyePreview
 import com.minicast.app.ui.components.OnboardingSheet
 import com.minicast.app.ui.theme.DotMatrixFontFamily
 import com.minicast.app.ui.theme.LocalNothingPalette
@@ -49,34 +50,30 @@ import com.minicast.app.ui.theme.MonoFontFamily
 import com.minicast.app.ui.theme.NothingRed
 import com.minicast.app.ui.theme.NothingTokens
 import com.minicast.app.ui.theme.rememberHapticTick
-import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun HomeScreen(
     connectionState: ConnectionState,
     deviceStatus: DeviceStatus,
     pairedDevices: List<MiniCastDevice>,
+    selectedExpression: EyeExpression,
+    isSleeping: Boolean,
+    blinkTrigger: Int,
+    animationSpeed: Int,
     canReconnect: Boolean,
     onRefreshDevices: () -> Unit,
     onConnect: (MiniCastDevice) -> Unit,
     onReconnect: () -> Unit,
     onDisconnect: () -> Unit,
+    onQuickBlink: () -> Unit,
+    onQuickHappy: () -> Unit,
+    onQuickWake: () -> Unit,
+    onQuickSleep: () -> Unit,
     onRequestStatus: () -> Unit
 ) {
     val palette = LocalNothingPalette.current
     val tick = rememberHapticTick()
     var showGuide by remember { mutableStateOf(false) }
-
-    var localClock by remember { mutableStateOf(currentHHmm()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            localClock = currentHHmm()
-            delay(15_000)
-        }
-    }
 
     if (showGuide) {
         OnboardingSheet(onDismiss = { showGuide = false })
@@ -85,9 +82,6 @@ fun HomeScreen(
     val isConnected = connectionState is ConnectionState.Connected
     val isConnecting = connectionState is ConnectionState.Connecting
     val hasError = connectionState is ConnectionState.Error
-
-    val displayedTime = deviceStatus.deviceTime ?: localClock
-    val displayedTemp = deviceStatus.temperatureC?.let { "${it}°" } ?: "--°"
 
     LazyColumn(
         modifier = Modifier
@@ -125,7 +119,7 @@ fun HomeScreen(
             }
         }
 
-        // Staggered Widget Row 1: Dot-Grid Link Card + Kolkata Weather Card
+        // Staggered Widget Row: 5x5 Dot Grid Link Card + Battery/State Card
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -134,7 +128,7 @@ fun HomeScreen(
                 NothingWidgetCard(
                     modifier = Modifier
                         .weight(1.1f)
-                        .height(148.dp)
+                        .height(144.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -143,8 +137,13 @@ fun HomeScreen(
                     ) {
                         NothingMicroLabel("LINK")
                         NothingMicroLabel(
-                            text = if (deviceStatus.isSleeping) "SLEEP" else "AWAKE",
-                            color = if (isConnected) palette.textPrimary else palette.textMuted
+                            text = when (connectionState) {
+                                is ConnectionState.Connected -> "ONLINE"
+                                is ConnectionState.Connecting -> "PAIRING"
+                                is ConnectionState.Error -> "ERROR"
+                                ConnectionState.Disconnected -> "IDLE"
+                            },
+                            color = if (hasError) NothingRed else palette.textPrimary
                         )
                     }
                     Spacer(Modifier.weight(1f))
@@ -157,19 +156,19 @@ fun HomeScreen(
                             isConnected = isConnected,
                             isConnecting = isConnecting,
                             hasError = hasError,
-                            size = 44.dp
+                            size = 42.dp
                         )
-                        Text(
-                            text = when (connectionState) {
-                                is ConnectionState.Connected -> "ONLINE"
-                                is ConnectionState.Connecting -> "PAIRING"
-                                is ConnectionState.Error -> "RETRY"
-                                ConnectionState.Disconnected -> "IDLE"
+                        OutlinedButton(
+                            onClick = {
+                                tick()
+                                onRequestStatus()
                             },
-                            fontFamily = MonoFontFamily,
-                            fontSize = 12.sp,
-                            color = if (hasError) NothingRed else palette.textPrimary
-                        )
+                            shape = RoundedCornerShape(NothingTokens.PillRadius),
+                            border = BorderStroke(NothingTokens.BorderWidth, palette.border),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            NothingMicroLabel("STATUS", color = palette.textPrimary)
+                        }
                     }
                 }
 
@@ -177,66 +176,72 @@ fun HomeScreen(
                     modifier = Modifier
                         .weight(0.9f)
                         .padding(top = 12.dp)
-                        .height(136.dp)
+                        .height(132.dp)
                 ) {
-                    NothingMicroLabel("KOLKATA")
+                    NothingMicroLabel("BATTERY")
                     Spacer(Modifier.weight(1f))
                     Text(
-                        text = displayedTemp,
+                        text = if (isConnected) "${deviceStatus.batteryPercent}%" else "--%",
                         fontFamily = DotMatrixFontFamily,
-                        fontSize = 36.sp,
+                        fontSize = 34.sp,
                         color = palette.textPrimary,
                         maxLines = 1
                     )
                     NothingMicroLabel(
-                        text = if (deviceStatus.temperatureC != null) "LIVE C" else "WAIT TEMP"
+                        text = if (isConnected) deviceStatus.mode else "OFFLINE"
                     )
                 }
             }
         }
 
-        // Big Dot-Font Clock Widget
+        // Live OLED Eye Preview Card
         item {
-            NothingWidgetCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NothingMicroLabel(
-                        text = if (deviceStatus.deviceTime != null) "ESP32 CLOCK" else "LOCAL CLOCK"
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            tick()
-                            onRequestStatus()
-                        },
+            OledEyePreview(
+                expression = selectedExpression,
+                isSleeping = isSleeping,
+                blinkTrigger = blinkTrigger,
+                animationSpeed = animationSpeed
+            )
+        }
+
+        // 4 Circular Quick Action Buttons (BLINK, HAPPY, WAKE, SLEEP)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                listOf(
+                    "BLINK" to onQuickBlink,
+                    "HAPPY" to onQuickHappy,
+                    "WAKE" to onQuickWake,
+                    "SLEEP" to onQuickSleep
+                ).forEach { (label, action) ->
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(NothingTokens.PillRadius))
+                            .clickable {
+                                tick()
+                                action()
+                            },
                         shape = RoundedCornerShape(NothingTokens.PillRadius),
+                        color = palette.surface,
                         border = BorderStroke(NothingTokens.BorderWidth, palette.border),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        shadowElevation = 0.dp
                     ) {
-                        NothingMicroLabel("STATUS", color = palette.textPrimary)
+                        Box(contentAlignment = Alignment.Center) {
+                            NothingMicroLabel(label, color = palette.textPrimary)
+                        }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = displayedTime,
-                    fontFamily = DotMatrixFontFamily,
-                    fontSize = 54.sp,
-                    color = palette.textPrimary,
-                    maxLines = 1
-                )
             }
         }
 
-        // Large Circular Connect Button
+        // Circular Primary Connect Button
         item {
             val circleFill by animateColorAsState(
-                targetValue = when {
-                    isConnected -> palette.surface
-                    isConnecting -> palette.surface
-                    else -> NothingRed
-                },
+                targetValue = if (isConnected || isConnecting) palette.surface else NothingRed,
                 animationSpec = tween(NothingTokens.MotionNormalMs),
                 label = "connectFill"
             )
@@ -246,12 +251,12 @@ fun HomeScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
                     modifier = Modifier
-                        .size(134.dp)
+                        .size(124.dp)
                         .clip(CircleShape)
                         .clickable {
                             tick()
@@ -276,9 +281,9 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.Center
                     ) {
                         if (isConnecting) {
-                            DotGridLoader(active = true, size = 36.dp)
+                            DotGridLoader(active = true, size = 34.dp)
                             Spacer(Modifier.height(8.dp))
-                            NothingMicroLabel("LINKING", color = circleTextColor)
+                            NothingMicroLabel("PAIRING", color = circleTextColor)
                         } else {
                             Text(
                                 text = when {
@@ -287,7 +292,7 @@ fun HomeScreen(
                                     else -> "CONNECT"
                                 },
                                 fontFamily = MonoFontFamily,
-                                fontSize = 12.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.6.sp,
                                 color = circleTextColor
@@ -296,11 +301,11 @@ fun HomeScreen(
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     text = connectionState.device.name,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     color = palette.textMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 14.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp)
                                 )
                             }
                         }
@@ -309,7 +314,7 @@ fun HomeScreen(
             }
         }
 
-        // Paired Devices Widget Card
+        // Paired Devices Section
         if (!isConnected) {
             item {
                 NothingWidgetCard(modifier = Modifier.fillMaxWidth()) {
@@ -318,7 +323,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        NothingMicroLabel("PAIRED NODES")
+                        NothingMicroLabel("PAIRED DEVICES")
                         OutlinedButton(
                             onClick = {
                                 tick()
@@ -331,14 +336,13 @@ fun HomeScreen(
                             NothingMicroLabel("SCAN", color = palette.textPrimary)
                         }
                     }
-                    Spacer(Modifier.height(14.dp))
                     if (pairedDevices.isEmpty()) {
+                        Spacer(Modifier.height(14.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            DotGridLoader(active = false, size = 32.dp)
+                            DotGridLoader(active = false, size = 30.dp)
                             NothingMicroLabel("NO DEVICES", color = palette.textMuted)
                         }
                     }
@@ -387,6 +391,3 @@ fun HomeScreen(
         }
     }
 }
-
-private fun currentHHmm(): String =
-    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
